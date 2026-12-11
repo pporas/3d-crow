@@ -876,7 +876,7 @@ export class CrowView {
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.12;
     this.scene = new THREE.Scene();
     this.FR = { l: -3, r: 3, t: 4.8, b: -1.2 };
     this.camera = new THREE.OrthographicCamera(this.FR.l, this.FR.r, this.FR.t, this.FR.b, 0.1, 100);

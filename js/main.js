@@ -15,7 +15,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const headingTo = (dx, dz) => Math.atan2(dx, dz);
 const FACE_CAMERA = Math.PI / 4;
 
-const ASSET_VER = '3';
+const ASSET_VER = '4';
 const layoutRes = await fetch(`assets/layout.json?v=${ASSET_VER}`);
 if (!layoutRes.ok) throw new Error(`layout.json load failed (${layoutRes.status})`);
 const layout = await layoutRes.json();
