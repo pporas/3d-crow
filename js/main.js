@@ -15,7 +15,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const headingTo = (dx, dz) => Math.atan2(dx, dz);
 const FACE_CAMERA = Math.PI / 4;
 
-const ASSET_VER = '5';
+const ASSET_VER = '6';
 const layoutRes = await fetch(`assets/layout.json?v=${ASSET_VER}`);
 if (!layoutRes.ok) throw new Error(`layout.json load failed (${layoutRes.status})`);
 const layout = await layoutRes.json();
@@ -381,10 +381,8 @@ function markButtons() {
   });
 }
 function renderStats() {
-  $('#barMood').style.width = stats.mood + '%';
-  $('#barEnergy').style.width = stats.energy + '%';
-  $('#barPlant').style.width = stats.plant * 10 + '%';
-  $('#coinCount').textContent = stats.coins;
+  const cc = $('#coinCount');
+  if (cc) cc.textContent = stats.coins;
   const grow = 1 + stats.plant * 0.012;
   layerEls.plant.style.setProperty('--grow', grow);
   layerEls.plant.style.scale = `${grow}`;
