@@ -162,12 +162,14 @@ body.lamp #lights .lamp { opacity: 1; animation: lampflicker 4s ease-in-out infi
 
 /* ── 오른쪽 패널: 소프트 다크 슬레이트 글래스 + 화이트·틸·샴페인 골드 생기 포인트 ── */
 #panel {
-  position: relative; width: 360px; flex: none; padding: 18px 18px 14px; overflow-y: auto; overflow-x: hidden;
-  display: flex; flex-direction: column; gap: 14px;
+  position: relative; width: 360px; flex: none; padding: 14px 16px 12px; overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; gap: 11px;
   background: linear-gradient(180deg, rgba(31, 36, 48, .92), rgba(18, 21, 30, .96));
   border-left: 1px solid var(--line);
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+#panel::-webkit-scrollbar { display: none; }
 .blob { position: absolute; z-index: -1; opacity: .20; pointer-events: none; animation: drift 16s ease-in-out infinite; will-change: transform; }
 .b1 { width: 380px; height: 340px; left: -120px; top: 0; background: radial-gradient(closest-side, var(--accent), transparent); }
 .b2 { width: 340px; height: 380px; right: -150px; top: 330px; background: radial-gradient(closest-side, var(--accent2), transparent); animation-delay: -5s; animation-duration: 19s; }
