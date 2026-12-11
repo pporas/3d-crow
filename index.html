@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>크로우의 방</title>
+  <meta name="claude:search" content="아늑한 아이소메트릭 방에 사는 3D 까마귀 크로우를 돌보는 작은 게임. 오른쪽 버튼으로 눕기, 자기, 일어나기, 책상에 앉기, 화분에 물주기, 책에서 문구 추천받기를 시키고, 바닥을 눌러 걷게 하거나 크로우를 찔러 반응을 볼 수 있다. 남색 밤 방에 나무 바닥, 전구 줄과 둥근 창이 있는 다마고치나 토킹 톰 같은 캐릭터 돌보기 놀이.">
+  <link rel="icon" href="assets/portrait.webp">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-mood="idle">
+  <div id="app">
+    <main id="viewport" aria-label="크로우의 방">
+      <div id="stage">
+        <img class="bg" src="assets/bg.webp" alt="" draggable="false">
+        <!-- 가구 레이어와 크로우 캔버스는 main.js가 깊이 순서대로 채운다 -->
+        <div id="night"></div>
+        <div id="lights"></div>
+        <canvas id="fx"></canvas>
+      </div>
+      <div id="bubble" aria-live="polite"><span></span></div>
+      <div id="listenMeter" hidden><i></i><i></i><i></i><i></i><i></i></div>
+
+      <section id="quoteCard" hidden aria-live="polite">
+        <div class="qc-paper">
+          <div class="qc-head">
+            <span class="qc-tag"></span>
+            <span class="qc-book"></span>
+          </div>
+          <p class="qc-text"></p>
+          <div class="qc-foot">
+            <span class="qc-sign">— 크로우의 추천</span>
+            <div class="qc-btns">
+              <button type="button" data-q="copy">복사</button>
+              <button type="button" data-q="again">다른 문구</button>
+              <button type="button" data-q="close" aria-label="닫기">닫기</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="hint">바닥을 누르면 그쪽으로 걸어가요 · 크로우를 콕 찔러 보세요</div>
+      <div id="loading"><div class="ld-crow"></div><p>크로우가 방을 정리하는 중…</p></div>
+    </main>
+
+    <aside id="panel">
+      <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+      <section class="idcard">
+        <header>
+          <span class="dot"></span><b>NPC ID CARD</b><span class="dot"></span>
+        </header>
+        <div class="idc-body">
+          <button type="button" class="portrait" id="openCard" title="캐릭터 시트 보기">
+            <img src="assets/portrait.webp" alt="크로우 초상">
+          </button>
+          <dl>
+            <div><dt>NAME</dt><dd>크로우 (CROW)</dd></div>
+            <div><dt>JOB</dt><dd>마을 주민</dd></div>
+            <div><dt>ID</dt><dd>NPC-096</dd></div>
+            <div class="status"><dt>NOW</dt><dd id="status">방 구경 중</dd></div>
+          </dl>
+        </div>
+        <div class="stats">
+          <label>기분<span class="bar"><i id="barMood"></i></span></label>
+          <label>에너지<span class="bar"><i id="barEnergy"></i></span></label>
+          <label>화분<span class="bar"><i id="barPlant"></i></span></label>
+          <p class="coins">반짝이 동전 <b id="coinCount">0</b></p>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>침대</h2>
+        <div class="btns three">
+          <button type="button" class="act" data-act="lie"><span class="ic" data-ic="lie"></span><b>눕기</b></button>
+          <button type="button" class="act" data-act="sleep"><span class="ic" data-ic="sleep"></span><b>자기</b></button>
+          <button type="button" class="act" data-act="wake"><span class="ic" data-ic="wake"></span><b>일어나기</b></button>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>방 생활</h2>
+        <div class="btns">
+          <button type="button" class="act wide" data-act="desk"><span class="ic" data-ic="desk"></span><b>책상에 앉기</b><small>스탠드를 켜고 일기 쓰기</small></button>
+          <button type="button" class="act wide" data-act="water"><span class="ic" data-ic="water"></span><b>화분에 물주기</b><small>서랍 위 화분 돌보기</small></button>
+          <button type="button" class="act wide" data-act="book"><span class="ic" data-ic="book"></span><b>책 꺼내 문구 추천</b><small>선반에서 오늘의 한 줄</small></button>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>같이 놀기</h2>
+        <div class="btns two">
+          <button type="button" class="act" data-act="wave"><span class="ic" data-ic="wave"></span><b>인사하기</b></button>
+          <button type="button" class="act" data-act="coin"><span class="ic" data-ic="coin"></span><b>동전 주기</b></button>
+          <button type="button" class="act" data-act="talk"><span class="ic" data-ic="talk"></span><b>따라 말하기</b></button>
+          <button type="button" class="act toggle" data-act="wander" aria-pressed="true"><span class="ic" data-ic="wander"></span><b>자유 산책</b></button>
+        </div>
+      </section>
+
+      <footer>
+        <button type="button" id="mute" aria-pressed="false">소리 켜짐</button>
+        <span>크로우 · 3D 방</span>
+      </footer>
+    </aside>
+  </div>
+
+  <dialog id="cardDialog">
+    <img src="assets/idcard_full.webp" alt="크로우 NPC 캐릭터 ID 및 3D 턴어라운드 시트">
+    <form method="dialog"><button>닫기</button></form>
+  </dialog>
+
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
