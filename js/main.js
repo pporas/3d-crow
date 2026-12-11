@@ -76,9 +76,9 @@ stage.insertBefore(crowCanvas, $('#night'));
 
 // 조명 효과 위치(배경 그림 속 전구/창문/스탠드)
 const BULBS = [[1235, 102], [1183, 181], [1088, 274], [952, 331], [868, 424], [748, 369], [680, 528], [651, 653]];
-const LAMP = [1836, 664];
+const LAMP = layout.anchors?.lamp ?? [1876, 684];
 const WINDOW = [1160, 413];
-const PLANT_TOP = [1330, 528];
+const PLANT_TOP = layout.anchors?.plantTop ?? [1293, 525];
 const lights = $('#lights');
 BULBS.forEach(([x, y], i) => {
   const el = document.createElement('i');
@@ -181,12 +181,12 @@ function makeCtx(tok) {
     // 포물선 깡충. y1: 도착 높이
     async hopTo(x, z, y1, { h = 0.9, dur = 0.55, face = true, layer = null } = {}) {
       if (face && (Math.abs(x - S.x) + Math.abs(z - S.z) > 0.05)) await ctx.turnTo(headingTo(x - S.x, z - S.z), 14);
-      crow.set({ squash: 0.8 }); await ctx.wait(0.12);
+      crow.set({ squash: 0.9 }); await ctx.wait(0.09);
       sound.boing();
       const x0 = S.x, z0 = S.z, y0 = S.y;
       S.forceLayer = layer;
       S.surface = 'air';
-      crow.set({ squash: 1.12, wingL: 0.5, wingR: 0.5 });
+      crow.set({ squash: 1.04, wingL: 0.5, wingR: 0.5 });
       const yAt = world.flightProfile(x0, z0, y0, x, z, y1, h);
       await ctx.tween(dur, (k, t) => {
         const u = t / dur;
@@ -195,12 +195,12 @@ function makeCtx(tok) {
       }, k => k);
       S.forceLayer = null;
       S.y = y1;
-      crow.set({ squash: 0.84, wingL: 0, wingR: 0 }); await ctx.wait(0.1);
+      crow.set({ squash: 0.92, wingL: 0, wingR: 0 }); await ctx.wait(0.09);
       crow.set({ squash: 1 });
     },
     async flyTo(x, z, y1, { dur = 1.2, arc = 0.6, layer = null } = {}) {
       const x0 = S.x, z0 = S.z, y0 = S.y;
-      crow.set({ flap: 1, tiltX: 0.18 });
+      crow.set({ flap: 1, tiltX: 0.14, squash: 1 });
       S.forceLayer = layer;
       S.surface = 'air';
       let flapT = 0;
@@ -213,7 +213,7 @@ function makeCtx(tok) {
       });
       S.forceLayer = null;
       S.y = y1;
-      crow.set({ flap: 0, tiltX: 0 });
+      crow.set({ flap: 0, tiltX: 0, squash: 1 });
     },
     say: (text, sec) => say(text, sec),
   };
@@ -253,7 +253,6 @@ async function act(name, fn, { mood = 'idle', status = '', keepBed = false } = {
 async function recover(ctx, keepBed) {
   dropProps();
   crow.sleeping = false; crow.talk = 0;
-  $('#listenMeter').hidden = true;
   crow.set({ sit: 0, flap: 0, walk: 0, tiltX: 0, roll: 0, squash: 1, wingL: 0, wingR: 0, beak: 0, eye: 1, look: 0, lookUp: 0, feetUp: 0, hop: 0 });
   document.body.classList.remove('lamp');
   if (!keepBed) {
@@ -264,7 +263,7 @@ async function recover(ctx, keepBed) {
 }
 
 // 날다가 끊겼을 때: 바로 아래 가구 윗면이나 가까운 바닥에 내려앉기
-const IN_PLACE = new Set(['wave', 'talk', 'poke', 'idle-move', 'wake']);
+const IN_PLACE = new Set(['wave', 'poke', 'idle-move', 'wake']);
 async function land(ctx) {
   let below = null;
   for (const f of FURNITURE) {
@@ -297,10 +296,10 @@ async function flyDirect(ctx, x, z, y) {
   const d = Math.hypot(x - S.x, z - S.z), dy = Math.abs(y - S.y);
   if (d + dy < 0.05) return;
   if (d > 0.3) await ctx.turnTo(headingTo(x - S.x, z - S.z), 12);
-  crow.set({ squash: 0.82 }); await ctx.wait(0.1);
+  crow.set({ squash: 0.94 }); await ctx.wait(0.07);
   sound.flap();
   await ctx.flyTo(x, z, y, { dur: clamp(0.75 + d * 0.2 + dy * 0.08, 0.8, 2.1), arc: clamp(0.25 + d * 0.1, 0.3, 1.0) });
-  crow.set({ squash: 0.86 }); await ctx.wait(0.1); crow.set({ squash: 1 });
+  crow.set({ squash: 0.92 }); await ctx.wait(0.08); crow.set({ squash: 1 });
 }
 
 // 목적지(바닥 또는 가구 윗면)로 이동. 처음 위치로 돌아가지 않고 지금 자리에서 바로 출발한다.
@@ -311,8 +310,8 @@ async function travel(ctx, x, z, y = 0, surface = 'floor') {
     if (onFloor()) return ctx.walkTo(x, z);
     if (S.surface === 'bed' && Math.hypot(x - BED_FOOT[0], z - BED_FOOT[1]) < 3.5) {
       // 침대 발치 쪽이면 걸어 나와서 폴짝
-      await ctx.walkTo(6.3, clamp(S.z, 6.2, 8.6), 2.3, true);
-      await ctx.hopTo(BED_FOOT[0], clamp(S.z, 6.2, 8.6), 0, { h: 0.9 });
+      await ctx.walkTo(5.5, clamp(S.z, 6.0, 8.6), 2.3, true);
+      await ctx.hopTo(BED_FOOT[0], clamp(S.z, 6.0, 8.6), 0, { h: 0.9 });
       S.surface = 'floor';
       return ctx.walkTo(x, z);
     }
@@ -327,7 +326,7 @@ async function travel(ctx, x, z, y = 0, surface = 'floor') {
   }
   if (onFloor() && surface === 'bed' && Math.hypot(S.x - BED_FOOT[0], S.z - BED_FOOT[1]) < 3.2) {
     await ctx.walkTo(...BED_FOOT);
-    await ctx.hopTo(6.3, 7.38, BED_TOP, { h: 1.1, dur: 0.6 });
+    await ctx.hopTo(5.5, 7.25, BED_TOP, { h: 1.1, dur: 0.6 });
     S.surface = 'bed';
     await ctx.walkTo(x, z, 1.6, true);
     return;
@@ -372,9 +371,9 @@ function idleStatus() {
   return wander ? '방 안을 산책 중' : '가만히 쉬는 중';
 }
 function markButtons() {
-  const on = { lying: 'lie', sleeping: 'sleep', wake: 'wake', desk: 'desk', water: 'water', book: 'book', wave: 'wave', coin: 'coin', talk: 'talk' }[current];
+  const on = { lying: 'lie', sleeping: 'sleep', wake: 'wake', desk: 'desk', water: 'water', book: 'book', wave: 'wave', coin: 'coin' }[current];
   document.querySelectorAll('.act[data-act]').forEach(b => {
-    if (b.dataset.act !== 'wander') b.classList.toggle('on', b.dataset.act === on);
+    if (b.dataset.act !== 'wander' && b.dataset.act !== 'fixcam') b.classList.toggle('on', b.dataset.act === on);
   });
 }
 function renderStats() {
@@ -389,23 +388,23 @@ function renderStats() {
 renderStats();
 
 // ── 액션들 ─────────────────────────────────────────────
-const BED_FOOT = [7.85, 7.4];
-const BED_REST = [2.35, 7.35];
-const OPEN_SPOT = [8.1, 4.7]; // 방 앞쪽, 가구에 가리지 않는 빈 바닥
-const DESK_SPOT = [4.85, 1.0], // 화면에서 의자 등받이 위로 보이는 책상 안쪽 왼편
+const BED_FOOT = [7.15, 7.25];
+const BED_REST = [2.95, 7.20]; // 누웠을 때 침대 이불 정중앙에 자리 잡는 위치
+const OPEN_SPOT = [8.1, 5.4];  // 방 앞쪽, 가구에 가리지 않는 빈 바닥
+const DESK_SPOT = [6.35, 1.15], // 책상 가죽 매트 중앙
       DESK_TOP = FURNITURE.find(f => f.id === 'desk').top;
-const DRAWER_SPOT = [2.45, 0.85], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
-const SHELF_HOVER = [7.05, 1.25]; // 선반 앞 (책상 위 공중)
+const DRAWER_SPOT = [1.62, 0.92], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
+const SHELF_HOVER = [7.25, 1.45]; // 선반 앞 (책상 위 공중)
 const LIE_HEADING = Math.PI * 0.4;
 const BED_TOP = FURNITURE.find(f => f.id === 'bed').top;
 
 async function goLieDown(ctx) {
   if (crow.t.lie < 0.9) {
-    await travel(ctx, BED_REST[0] + 0.6, BED_REST[1], BED_TOP, 'bed');
-    await ctx.turnTo(LIE_HEADING, 6); // 발치(카메라 쪽)를 보고 돌아서서 베개에 기대 눕는다
+    await travel(ctx, BED_REST[0] + 0.5, BED_REST[1], BED_TOP, 'bed');
+    await ctx.turnTo(LIE_HEADING, 6); // 발치(카메라 쪽)를 보고 돌아서서 침대 중앙에 눕는다
     S.heading = LIE_HEADING;
-    await ctx.tween(0.9, k => { S.x = lerp(BED_REST[0] + 0.6, BED_REST[0], k); });
-    crow.set({ lie: 1, squash: 0.9 }); // 이불 위에 그대로 벌러덩
+    await ctx.tween(0.7, k => { S.x = lerp(BED_REST[0] + 0.5, BED_REST[0], k); });
+    crow.set({ lie: 1, squash: 0.94 }); // 이불 중앙에 그대로 벌러덩
     await ctx.wait(0.35); crow.set({ squash: 1 });
     await ctx.wait(0.6);
   }
@@ -475,7 +474,7 @@ const actions = {
       crow.set({ wingL: 0, wingR: 0, beak: 0, squash: 1, eye: 1 });
       await ctx.wait(0.3);
       say(stats.energy > 70 ? '잘 잤다! 개운해!' : '음냐… 조금 더 잘 걸 그랬나');
-      await ctx.walkTo(6.3, 7.35, 2.3, true);
+      await ctx.walkTo(5.5, 7.25, 2.3, true);
       await ctx.hopTo(...BED_FOOT, 0, { h: 0.9, layer: 6 });
       S.surface = 'floor';
       await ctx.turnTo(FACE_CAMERA);
@@ -575,7 +574,7 @@ const actions = {
       }
       // 지금 자리에서 선반 앞으로 곧장 날아오르기
       const [hx, hz] = SHELF_HOVER;
-      const hy = world.heightFor(hx, hz, 672);
+      const hy = world.heightFor(hx, hz, 540);
       await flyDirect(ctx, hx, hz, hy);
       await ctx.turnTo(headingTo(-0.2, -1), 10);
       crow.set({ flap: 0.55, tiltX: 0.25 });
@@ -693,46 +692,6 @@ const actions = {
       coin.parent?.remove(coin); props.delete(coin);
       crow.set({ blush: 0 });
     }, { mood: 'play', status: '동전 줍는 중' });
-  },
-
-  async talk() {
-    if (current === 'talk' && sound.stopRecording) { sound.stopRecording(); return; }
-    await act('talk', async ctx => {
-      await ctx.turnTo(FACE_CAMERA, 8);
-      say('말해 봐! 따라 할게', 30);
-      setStatus('귀 기울이는 중');
-      crow.set({ look: 0.25, roll: 0.15 });
-      const meter = $('#listenMeter');
-      meter.hidden = false;
-      const bars = [...meter.children];
-      let buf;
-      try {
-        buf = await Promise.race([
-          sound.record(5, lvl => bars.forEach((b, i) => { b.style.height = 6 + lvl * (20 + i % 3 * 10) * (0.6 + Math.random() * 0.8) + 'px'; })),
-          new Promise((_, rej) => addTask(ctx.tok, () => false).catch(rej)), // 중간에 다른 버튼 → 중단
-        ]);
-      } catch (e) {
-        meter.hidden = true;
-        if (e instanceof Interrupt) { sound.stopRecording?.(); throw e; }
-        crow.set({ look: 0, roll: 0 });
-        say('마이크를 쓸 수 없어서\n내 목소리로 대답할게!', 2.6);
-        sound.caw(2, 1.2);
-        crow.talk = 1; await ctx.wait(0.6); crow.talk = 0;
-        return;
-      }
-      meter.hidden = true;
-      ctx.check();
-      bubble.classList.remove('show');
-      crow.set({ look: 0, roll: 0, blush: 0.6 });
-      setStatus('따라 말하는 중');
-      await sound.playback(buf, lvl => { crow.talk = lvl; });
-      ctx.check();
-      crow.talk = 0;
-      crow.set({ blush: 0 });
-      fx.note(...headStage(0.3));
-      bump('mood', 5); renderStats();
-      await bounce(ctx, 1);
-    }, { mood: 'listen', status: '듣는 중' });
   },
 };
 const seenQuotes = new Set();
@@ -897,6 +856,15 @@ viewport.addEventListener('pointerdown', e => {
 });
 
 // ── 버튼 ─────────────────────────────────────────────
+let fixCam = new URLSearchParams(location.search).get('fixcam') !== '0';
+const fixCamBtn = document.querySelector('.act[data-act="fixcam"]');
+function syncFixCamBtn() {
+  if (!fixCamBtn) return;
+  fixCamBtn.setAttribute('aria-pressed', fixCam);
+  fixCamBtn.classList.toggle('on', fixCam);
+}
+syncFixCamBtn();
+
 document.querySelectorAll('.ic[data-ic]').forEach(el => { el.innerHTML = ICONS[el.dataset.ic] || ''; });
 document.querySelectorAll('.act[data-act]').forEach(b => b.addEventListener('click', () => {
   sound.ensure();
@@ -907,6 +875,12 @@ document.querySelectorAll('.act[data-act]').forEach(b => b.addEventListener('cli
     b.setAttribute('aria-pressed', wander);
     say(wander ? '산책 다녀올게!' : '여기서 얌전히 있을게', 1.6);
     if (!current) setStatus(idleStatus());
+    return;
+  }
+  if (a === 'fixcam') {
+    fixCam = !fixCam;
+    syncFixCamBtn();
+    say(fixCam ? '집 전체가 보이는 시점으로 고정!' : '나를 따라다니는 시점으로 바꿀게!', 1.8);
     return;
   }
   actions[a]?.();
@@ -920,7 +894,8 @@ $('#openCard').addEventListener('click', () => $('#cardDialog').showModal());
 $('#cardDialog').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 addEventListener('keydown', e => {
   if (e.target.closest('input,textarea') || e.repeat) return;
-  const keys = { '1': 'lie', '2': 'sleep', '3': 'wake', '4': 'desk', '5': 'water', '6': 'book', '7': 'wave', '8': 'coin', '9': 'talk' };
+  if (e.key === '9') { fixCamBtn?.click(); return; }
+  const keys = { '1': 'lie', '2': 'sleep', '3': 'wake', '4': 'desk', '5': 'water', '6': 'book', '7': 'wave', '8': 'coin' };
   if (keys[e.key]) { sound.ensure(); actions[keys[e.key]](); }
 });
 
@@ -936,20 +911,30 @@ function headStage(dy = 0) {
 }
 
 // ── 카메라(스테이지 확대/이동) ────────────────────────
-const ROOM_CENTER = [1370, 770];
+const ROOM_CENTER = [1360, 775];
 const cam = { fx: ROOM_CENTER[0], fy: ROOM_CENTER[1], zoom: 1, s: 1, tx: 0, ty: 0 };
 let vw = 1, vh = 1;
 new ResizeObserver(() => { vw = viewport.clientWidth; vh = viewport.clientHeight; }).observe(viewport);
 function updateCamera(dt) {
-  const base = Math.min(vw / 1760, vh / 1480);
-  const focusAct = current && !['idle-move', 'goto', 'poke'].includes(current);
-  const [cx, cy] = world.toStage(S.x, S.z, S.y + 1);
-  const wantZoom = focusAct ? (vw < 700 ? 1.7 : 1.4) : (vw < 700 ? 1.25 : 1);
-  const mix = focusAct ? 0.72 : 0.25;
-  const wx = lerp(ROOM_CENTER[0], cx, mix), wy = lerp(ROOM_CENTER[1], cy, mix);
-  const k = 1 - Math.exp(-1.8 * dt);
+  let base, wantZoom, wx, wy;
+  if (fixCam) {
+    // 집 전체(지붕 전구~바닥 모서리~양쪽 벽)가 화면 안에 여유 있게 다 들어오는 고정 샷
+    base = Math.min(vw / 1820, vh / 1520);
+    wantZoom = 1;
+    wx = ROOM_CENTER[0];
+    wy = ROOM_CENTER[1];
+  } else {
+    base = Math.min(vw / 1760, vh / 1480);
+    const focusAct = current && !['idle-move', 'goto', 'poke'].includes(current);
+    const [cx, cy] = world.toStage(S.x, S.z, S.y + 1);
+    wantZoom = focusAct ? (vw < 700 ? 1.7 : 1.4) : (vw < 700 ? 1.25 : 1);
+    const mix = focusAct ? 0.72 : 0.25;
+    wx = lerp(ROOM_CENTER[0], cx, mix);
+    wy = lerp(ROOM_CENTER[1], cy, mix);
+  }
+  const k = 1 - Math.exp(-(fixCam ? 4.0 : 1.8) * dt);
   cam.fx = lerp(cam.fx, wx, k); cam.fy = lerp(cam.fy, wy, k);
-  cam.zoom = lerp(cam.zoom, wantZoom, 1 - Math.exp(-1.4 * dt));
+  cam.zoom = lerp(cam.zoom, wantZoom, 1 - Math.exp(-(fixCam ? 4.0 : 1.4) * dt));
   cam.s = base * cam.zoom;
   cam.tx = vw / 2 - cam.fx * cam.s;
   cam.ty = vh / 2 - cam.fy * cam.s;
@@ -1002,12 +987,10 @@ function frame(now) {
   fx.update(dt);
   updateCamera(dt);
 
-  // 말풍선 / 마이크 미터 위치
+  // 말풍선 위치
   const [hx, hy] = headStage(0.15);
   bubble.style.left = hx * cam.s + cam.tx + 'px';
   bubble.style.top = hy * cam.s + cam.ty + 'px';
-  const meter = $('#listenMeter');
-  if (!meter.hidden) { meter.style.left = hx * cam.s + cam.tx + 'px'; meter.style.top = hy * cam.s + cam.ty + 8 + 'px'; }
   if (bubbleTimer > 0 && (bubbleTimer -= dt) <= 0) bubble.classList.remove('show');
 
   // 대기 중이면 가끔 스스로 움직이기

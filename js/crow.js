@@ -9,15 +9,15 @@ const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const PALETTE = {
-  feather: 0x525660,
-  featherDark: 0x424650,
-  featherLight: 0x606470,
-  outline: 0x20232b,
-  beak: 0x9599a3,
-  beakDark: 0x767a85,
-  feet: 0x7e828d,
-  mouth: 0x3b2229,
-  tongue: 0xc97882,
+  feather: 0x353841,
+  featherDark: 0x282b33,
+  featherLight: 0x434752,
+  outline: 0x13151b,
+  beak: 0x7e828c,
+  beakDark: 0x61656f,
+  feet: 0x676b76,
+  mouth: 0x361e25,
+  tongue: 0xc2707a,
 };
 
 function stdMat(color, rough = 0.78, extra = {}) {
@@ -173,20 +173,20 @@ function makeBodyTexture() {
   const g = c.getContext('2d');
 
   const grad = g.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0.00, '#727681');
-  grad.addColorStop(0.20, '#646873');
-  grad.addColorStop(0.45, '#585c67');
-  grad.addColorStop(0.74, '#4e525d');
-  grad.addColorStop(0.91, '#444853');
-  grad.addColorStop(1.00, '#3c404b');
+  grad.addColorStop(0.00, '#4c505a');
+  grad.addColorStop(0.20, '#3f434d');
+  grad.addColorStop(0.45, '#353942');
+  grad.addColorStop(0.74, '#2d3039');
+  grad.addColorStop(0.91, '#252830');
+  grad.addColorStop(1.00, '#1f222a');
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
 
   // 정수리 부드러운 하이라이트
   const crown = g.createRadialGradient(W * 0.47, H * 0.14, 8, W * 0.49, H * 0.17, 118);
-  crown.addColorStop(0, 'rgba(165, 170, 184, 0.34)');
-  crown.addColorStop(0.55, 'rgba(135, 140, 154, 0.12)');
-  crown.addColorStop(1, 'rgba(135, 140, 154, 0)');
+  crown.addColorStop(0, 'rgba(128, 134, 148, 0.28)');
+  crown.addColorStop(0.55, 'rgba(98, 104, 118, 0.10)');
+  crown.addColorStop(1, 'rgba(98, 104, 118, 0)');
   g.fillStyle = crown;
   g.fillRect(0, 0, W, H * 0.46);
 
@@ -230,11 +230,11 @@ function makeBeakTexture() {
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0.00, '#8d919b');
-  grad.addColorStop(0.25, '#b8bcc4'); // 상단 중앙 능선 밝은 회색
-  grad.addColorStop(0.50, '#8d919b');
-  grad.addColorStop(0.75, '#6a6e78');
-  grad.addColorStop(1.00, '#8d919b');
+  grad.addColorStop(0.00, '#787c86');
+  grad.addColorStop(0.25, '#9ea2ac'); // 상단 중앙 능선 밝은 회색
+  grad.addColorStop(0.50, '#787c86');
+  grad.addColorStop(0.75, '#585c66');
+  grad.addColorStop(1.00, '#787c86');
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
 
@@ -539,17 +539,17 @@ export class Crow {
     const outlineMat = makeOutlineMat(PALETTE.outline);
 
     const M = {
-      body: new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.78, metalness: 0.02 }),
-      chest: stdMat(0x565a65, 0.84),
-      wing: stdMat(0x4e525d, 0.78),
-      wingLight: stdMat(0x565a66, 0.80),
-      wingDark: stdMat(0x444853, 0.80),
-      beak: new THREE.MeshStandardMaterial({ map: beakTex, roughness: 0.42, metalness: 0.03 }),
-      beakLower: stdMat(0x828691, 0.48),
-      nostril: stdMat(0x3a3e48, 0.8),
-      feet: stdMat(PALETTE.feet, 0.56),
-      eye: new THREE.MeshStandardMaterial({ color: 0x090a0e, roughness: 0.06, metalness: 0.12 }),
-      eyeRim: stdMat(0x1f222a, 0.75),
+      body: new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.80, metalness: 0.02 }),
+      chest: stdMat(0x373b44, 0.85),
+      wing: stdMat(0x31353e, 0.80),
+      wingLight: stdMat(0x393d47, 0.82),
+      wingDark: stdMat(0x282b34, 0.82),
+      beak: new THREE.MeshStandardMaterial({ map: beakTex, roughness: 0.44, metalness: 0.03 }),
+      beakLower: stdMat(0x6c707b, 0.50),
+      nostril: stdMat(0x2b2e36, 0.82),
+      feet: stdMat(PALETTE.feet, 0.58),
+      eye: new THREE.MeshStandardMaterial({ color: 0x07080b, roughness: 0.06, metalness: 0.12 }),
+      eyeRim: stdMat(0x16181f, 0.78),
       shine: new THREE.MeshBasicMaterial({ color: 0xffffff }),
       mouth: stdMat(PALETTE.mouth, 0.90),
       tongue: stdMat(PALETTE.tongue, 0.55),
@@ -748,10 +748,10 @@ export class Crow {
     for (const e of this.eyes) e.scale.y = Math.max(0.08, eye);
     this.M.blush.opacity = p.blush * 0.55;
 
-    // 숨쉬기 + 스쿼시
+    // 숨쉬기 + 스쿼시 (비행 중에는 위아래로 뭉개지지 않도록 정상 비율 유지)
     const breath = Math.sin(this.time * (this.sleeping ? 1.3 : 2.4)) * (this.sleeping ? 0.025 : 0.014);
-    const sq = p.squash + breath;
-    this.squashG.scale.set(1 + (1 - sq) * 0.6, sq, 1 + (1 - sq) * 0.6);
+    const sq = lerp(p.squash + breath, 1 + breath * 0.4, clamp(p.flap * 1.4, 0, 1));
+    this.squashG.scale.set(1 + (1 - sq) * 0.55, sq, 1 + (1 - sq) * 0.55);
     this.squashG.position.y = bounce - p.sit * 0.07;
 
     // 기울기(뒤뚱 걸음 + 자세)
@@ -876,7 +876,7 @@ export class CrowView {
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.06;
     this.scene = new THREE.Scene();
     this.FR = { l: -3, r: 3, t: 4.8, b: -1.2 };
     this.camera = new THREE.OrthographicCamera(this.FR.l, this.FR.r, this.FR.t, this.FR.b, 0.1, 100);
