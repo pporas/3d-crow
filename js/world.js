@@ -6,9 +6,9 @@
 export const STAGE_W = 2720;
 export const STAGE_H = 1530;
 export const ROOM = 10;
-// 크로우 크기(월드 배율)와 실제 몸 반폭. 길찾기는 이 반폭만큼 가구에서 떨어져 다녀서 몸이 가구에 겹치지 않는다.
+// 크로우 크기(월드 배율)와 실제 발/몸통 바닥 반폭.
 export const CROW_SCALE = 0.8;
-export const CROW_RADIUS = 1.0 * CROW_SCALE;
+export const CROW_RADIUS = 0.62;
 
 // 크로우를 그리는 정사영 카메라 각도 (배경 렌더 시점과 비슷하게)
 export const CAM_PITCH = 26 * Math.PI / 180;
@@ -19,12 +19,13 @@ const VERT_UNIT = Math.cos(CAM_PITCH);
 // h: 윗면 높이, top: 크로우가 올라설 수 있는 면의 높이
 export const FURNITURE = [
   { id: 'shelf',  x0: 5.5, x1: 9.5, z0: 0.0, z1: 0.9, h: 6.0, wall: true },
-  { id: 'drawer', x0: 0.0, x1: 2.0, z0: 1.8, z1: 4.1, h: 1.9, top: 1.9 },
+  { id: 'drawer', x0: 0.0, x1: 2.2, z0: 1.6, z1: 4.2, h: 1.9, top: 1.9 },
   { id: 'plant',  x0: 0.0, x1: 1.3, z0: 2.1, z1: 3.4, h: 2.8, wall: true },
-  { id: 'desk',   x0: 4.9, x1: 9.8, z0: 0.0, z1: 2.3, h: 2.35, top: 2.35 },
-  { id: 'chair',  x0: 6.6, x1: 8.5, z0: 2.4, z1: 4.1, h: 2.0 }, // 책상 앞 곡선 부클레 의자
-  { id: 'bed',    x0: 0.0, x1: 7.4, z0: 6.1, z1: 9.6, h: 1.45, top: 1.30 },
+  { id: 'desk',   x0: 4.9, x1: 9.8, z0: 0.0, z1: 2.2, h: 2.35, top: 2.35 },
+  { id: 'chair',  x0: 6.7, x1: 8.2, z0: 2.3, z1: 3.65, h: 2.0 }, // 책상 앞 곡선 부클레 의자
+  { id: 'bed',    x0: 0.0, x1: 7.9, z0: 5.05, z1: 9.6, h: 1.45, top: 1.30 }, // 침대 오른쪽 이불 끝까지 포함
 ];
+export const FURNITURE_MAP = Object.fromEntries(FURNITURE.map(f => [f.id, f]));
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -81,14 +82,15 @@ export class World {
     return (v0 - v) / this.vertPx(x, z);
   }
 
-  furniture(id) { return FURNITURE.find(f => f.id === id); }
+  furniture(id) { return FURNITURE_MAP[id] || null; }
 
   // 이 위치에서 발 아래 면의 높이(그림자용)
   surfaceAt(x, z, y = 99) {
     let s = 0;
-    for (const f of FURNITURE) {
+    for (let i = 0; i < FURNITURE.length; i++) {
+      const f = FURNITURE[i];
       if (f.top == null) continue;
-      if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && f.top <= y + 0.05) s = Math.max(s, f.top);
+      if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && f.top <= y + 0.05 && f.top > s) s = f.top;
     }
     return s;
   }
@@ -98,8 +100,9 @@ export class World {
     const e = 0.05;
     if (c.x >= f.x1 - e || c.z >= f.z1 - e) return true;
     const over = c.x > f.x0 && c.x < f.x1 && c.z > f.z0 && c.z < f.z1;
-    if (over && !f.wall && c.y >= (f.top ?? f.h) - 0.1) return true;
-    if (!f.wall && c.y >= f.h + 0.25) return true; // 가구보다 높이 떠 있으면 그 가구에 가리지 않는다
+    if (over && !f.wall && c.y >= (f.top ?? f.h) - 0.12) return true;
+    // 비행 중에는 장애물 상단을 부드럽게 넘어가며 앞뒤 레이어가 깜빡이지 않게
+    if (!f.wall && c.y >= f.h + (c.surface === 'air' ? 0.05 : 0.25)) return true;
     if (f.id === 'shelf' && c.y < 3.0) return true; // 선반 아래쪽은 항상 앞
     return false;
   }
@@ -107,44 +110,48 @@ export class World {
   // 그리기 순서상 크로우 레이어 인덱스 (0 = 모든 가구 뒤)
   crowLayer(c) {
     let idx = 0;
-    FURNITURE.forEach((f, i) => { if (this.inFront(c, f)) idx = i + 1; });
+    for (let i = 0; i < FURNITURE.length; i++) {
+      if (this.inFront(c, FURNITURE[i])) idx = i + 1;
+    }
     return idx;
   }
 
   // 이 높이에서 (x,z)에 발을 딛고 있는 가구 (윗면 위에 선 경우)
   standingOn(x, z, y) {
-    return FURNITURE.find(f => f.top != null && Math.abs(y - f.top) < 0.25 &&
-      x >= f.x0 - 0.1 && x <= f.x1 + 0.1 && z >= f.z0 - 0.1 && z <= f.z1 + 0.1) || null;
+    for (let i = 0; i < FURNITURE.length; i++) {
+      const f = FURNITURE[i];
+      if (f.top != null && Math.abs(y - f.top) < 0.25 &&
+        x >= f.x0 - 0.1 && x <= f.x1 + 0.1 && z >= f.z0 - 0.1 && z <= f.z1 + 0.1) return f;
+    }
+    return null;
   }
 
-  // 공중 이동 경로의 높이 함수 (k: 수평 진행률 0..1, u: 시간 진행률 0..1).
-  // 지나가는 가구보다 항상 높게 날도록, 가구 앞에서 미리 고도를 올린다.
+  // 공중 이동 경로의 부드러운 단일 포물선 고도 함수 (중간 가구에 걸려 계단처럼 버벅이지 않음)
   flightProfile(x0, z0, y0, x1, z1, y1, arc = 0.6) {
-    const N = 60, D = Math.hypot(x1 - x0, z1 - z0), M = CROW_RADIUS, CLEAR = 0.3, CLIMB = 2.6;
-    const ign = new Set([this.standingOn(x0, z0, y0), this.standingOn(x1, z1, y1)].filter(Boolean));
-    const need = new Float32Array(N + 1);
-    for (let i = 0; i <= N; i++) {
-      const x = lerp(x0, x1, i / N), z = lerp(z0, z1, i / N);
-      let c = 0;
-      for (const f of FURNITURE) {
-        if (f.wall) continue;
-        if (x > f.x0 - M && x < f.x1 + M && z > f.z0 - M && z < f.z1 + M) c = Math.max(c, (ign.has(f) ? f.top : f.h) + CLEAR);
+    const N = 24, M = CROW_RADIUS * 0.85, CLEAR = 0.42;
+    const f0 = this.standingOn(x0, z0, y0);
+    const f1 = this.standingOn(x1, z1, y1);
+    let maxObs = 0;
+    // 출발·도착 직전 구간(10%..90%) 사이에 놓인 장애물 중 최고 높이만 계산 (O(N))
+    for (let i = 2; i <= N - 2; i++) {
+      const t = i / N;
+      const x = lerp(x0, x1, t), z = lerp(z0, z1, t);
+      for (let j = 0; j < FURNITURE.length; j++) {
+        const f = FURNITURE[j];
+        if (f.wall || f === f0 || f === f1) continue;
+        if (x > f.x0 - M && x < f.x1 + M && z > f.z0 - M && z < f.z1 + M) {
+          if (f.h + CLEAR > maxObs) maxObs = f.h + CLEAR;
+        }
       }
-      need[i] = c;
     }
-    const env = new Float32Array(N + 1);
-    for (let i = 0; i <= N; i++) {
-      let e = 0;
-      for (let j = 0; j <= N; j++) e = Math.max(e, need[j] - CLIMB * D * Math.abs(i - j) / N);
-      env[i] = e;
-    }
-    const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-    return (k, u = k) => {
-      const base = lerp(y0, y1, k) + arc * Math.sin(Math.PI * k);
-      const fi = k * N, i = Math.min(N - 1, Math.floor(fi));
-      const e = lerp(env[i], env[i + 1], fi - i);
-      const ramp = Math.min(smooth(u / 0.14), smooth((1 - u) / 0.14)); // 거의 수직으로 떠오르고 내려앉기
-      return base + Math.max(0, e - base) * ramp;
+    // 기본 아치와 장애물 회피 고도를 하나의 매끄러운 곡선으로 통합 (하강 시 턱 걸림·급강하 없음)
+    const midLinear = (y0 + y1) * 0.5;
+    const peakY = Math.max(Math.max(y0, y1) + arc, maxObs);
+    const lift = Math.max(arc, peakY - midLinear);
+    return (k) => {
+      const t = Math.max(0, Math.min(1, k));
+      const s = t * t * (3 - 2 * t); // 부드러운 이륙·착지(C1 연속)
+      return lerp(y0, y1, s) + lift * Math.sin(Math.PI * t);
     };
   }
 
@@ -214,16 +221,22 @@ export class World {
     const n = this.n, [si, sj] = this.cellOf(ax, az), [ti, tj] = this.cellOf(bx, bz);
     const start = sj * n + si, goal = tj * n + ti;
     const g = new Float32Array(n * n).fill(Infinity), from = new Int32Array(n * n).fill(-1);
-    const closed = new Uint8Array(n * n);
-    const open = [start]; g[start] = 0;
-    const h = k => Math.hypot((k % n) - ti, Math.floor(k / n) - tj);
+    const closed = new Uint8Array(n * n), inOpen = new Uint8Array(n * n);
+    const open = [start]; g[start] = 0; inOpen[start] = 1;
+    const h = k => Math.hypot((k % n) - ti, ((k / n) | 0) - tj);
     while (open.length) {
-      let bi = 0;
-      for (let k = 1; k < open.length; k++) if (g[open[k]] + h(open[k]) < g[open[bi]] + h(open[bi])) bi = k;
-      const cur = open.splice(bi, 1)[0];
+      let bi = 0, bf = g[open[0]] + h(open[0]);
+      for (let k = 1; k < open.length; k++) {
+        const f = g[open[k]] + h(open[k]);
+        if (f < bf) { bf = f; bi = k; }
+      }
+      const cur = open[bi];
+      open[bi] = open[open.length - 1];
+      open.pop();
+      inOpen[cur] = 0;
       if (cur === goal) break;
       closed[cur] = 1;
-      const ci = cur % n, cj = Math.floor(cur / n);
+      const ci = cur % n, cj = (cur / n) | 0;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         if (!di && !dj) continue;
         const ni = ci + di, nj = cj + dj;
@@ -232,7 +245,10 @@ export class World {
         if (!this.free[nk] || closed[nk]) continue;
         if (di && dj && (!this.free[cj * n + ni] || !this.free[nj * n + ci])) continue;
         const ng = g[cur] + (di && dj ? 1.414 : 1);
-        if (ng < g[nk]) { g[nk] = ng; from[nk] = cur; if (!open.includes(nk)) open.push(nk); }
+        if (ng < g[nk]) {
+          g[nk] = ng; from[nk] = cur;
+          if (!inOpen[nk]) { inOpen[nk] = 1; open.push(nk); }
+        }
       }
     }
     if (from[goal] === -1 && goal !== start) return [[bx, bz]];

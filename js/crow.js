@@ -695,6 +695,10 @@ export class Crow {
     // 누운 자세: 베개에 등을 기대듯 뒤로 약 55° 젖힌다
     this.lieQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.98);
     this.center = new THREE.Vector3(0, 0.92, 0);
+    // 매 프레임 GC 할당 방지용 재사용 임시 객체
+    this._idQ = new THREE.Quaternion();
+    this._tmpQ = new THREE.Quaternion();
+    this._tmpV = new THREE.Vector3();
 
     const base = {
       lie: 0, sit: 0, flap: 0, walk: 0, tiltX: 0, roll: 0, squash: 1,
@@ -778,19 +782,24 @@ export class Crow {
     this.lowerBeak.position.y = -0.034 - openAmt * 0.028;
 
     // 발: 걸을 때 번갈아 들기
-    this.feet.forEach((f, i) => {
+    for (let i = 0; i < this.feet.length; i++) {
+      const f = this.feet[i];
       const ph = Math.sin(wp + i * Math.PI);
       f.position.y = 0.058 + Math.max(0, ph) * 0.11 * w + p.feetUp * 0.25;
       f.position.z = 0.27 + ph * 0.09 * w;
       f.visible = p.sit < 0.6;
       f.rotation.x = -p.feetUp * 0.8;
-    });
+    }
 
-    // 눕기: 몸 중심을 축으로 회전
-    const q = new THREE.Quaternion().slerp(this.lieQ, p.lie);
-    this.pose.quaternion.copy(q);
-    const c = this.center.clone().applyQuaternion(q);
-    this.pose.position.copy(this.center).sub(c).add(new THREE.Vector3(0, -0.3 * p.lie + p.hop, -0.15 * p.lie));
+    // 눕기: 몸 중심을 축으로 회전 (임시 객체 재사용으로 프레임당 메모리 할당 0)
+    this._tmpQ.copy(this._idQ).slerp(this.lieQ, p.lie);
+    this.pose.quaternion.copy(this._tmpQ);
+    this._tmpV.copy(this.center).applyQuaternion(this._tmpQ);
+    this.pose.position.set(
+      this.center.x - this._tmpV.x,
+      this.center.y - this._tmpV.y - 0.3 * p.lie + p.hop,
+      this.center.z - this._tmpV.z - 0.15 * p.lie
+    );
 
     this.root.rotation.y = this.heading;
   }
@@ -903,10 +912,14 @@ export class CrowView {
     this.lamp.position.set(-1, 3.5, -2.5);
     this.scene.add(this.lamp);
     this.size = 0;
+    this._ray = new THREE.Raycaster();
+    this._ndc = new THREE.Vector2();
+    this._projV = new THREE.Vector3();
   }
 
   setSize(px) {
-    px = Math.max(96, Math.min(1024, Math.round(px / 32) * 32));
+    // 최대 512px로 제한해 고해상도 화면에서도 선명하면서 GPU 픽셀 부하를 크게 절감
+    px = Math.max(96, Math.min(512, Math.round(px / 32) * 32));
     if (Math.abs(px - this.size) < 32) return;
     this.size = px;
     this.renderer.setSize(px, px, false);
@@ -915,14 +928,14 @@ export class CrowView {
   render() { this.renderer.render(this.scene, this.camera); }
 
   projectRel(v3) {
-    const v = v3.clone().project(this.camera);
-    return [(v.x + 1) / 2, (1 - v.y) / 2];
+    this._projV.copy(v3).project(this.camera);
+    return [(this._projV.x + 1) / 2, (1 - this._projV.y) / 2];
   }
 
   hit(rx, ry, objects) {
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(rx * 2 - 1, 1 - ry * 2), this.camera);
-    return ray.intersectObjects(objects, true)[0] || null;
+    this._ndc.set(rx * 2 - 1, 1 - ry * 2);
+    this._ray.setFromCamera(this._ndc, this.camera);
+    return this._ray.intersectObjects(objects, true)[0] || null;
   }
 }
 

@@ -1,4 +1,4 @@
-import { World, FURNITURE, STAGE_W, STAGE_H, CROW_SCALE } from './world.js';
+import { World, FURNITURE, FURNITURE_MAP, STAGE_W, STAGE_H, CROW_SCALE } from './world.js';
 import { Crow, CrowView, makeWateringCan, makeBook, makeCoin, THREE } from './crow.js';
 import { FX } from './fx.js';
 import { Sound } from './audio.js';
@@ -15,7 +15,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const headingTo = (dx, dz) => Math.atan2(dx, dz);
 const FACE_CAMERA = Math.PI / 4;
 
-const ASSET_VER = '6';
+const ASSET_VER = '7';
 const layoutRes = await fetch(`assets/layout.json?v=${ASSET_VER}`);
 if (!layoutRes.ok) throw new Error(`layout.json load failed (${layoutRes.status})`);
 const layout = await layoutRes.json();
@@ -152,7 +152,7 @@ function makeCtx(tok) {
     wait(sec) { let t = sec; return addTask(tok, dt => (t -= dt) <= 0); },
     tween(dur, fn, easing = ease) {
       let t = 0;
-      return addTask(tok, dt => { t = Math.min(dur, t + dt); fn(easing(t / dur), t); return t >= dur; });
+      return addTask(tok, dt => { t = Math.min(dur, t + dt); fn(easing(t / dur), t, dt); return t >= dur; });
     },
     turnTo(h, rate = 9) {
       return addTask(tok, dt => {
@@ -209,11 +209,13 @@ function makeCtx(tok) {
       S.surface = 'air';
       let flapT = 0;
       const yAt = world.flightProfile(x0, z0, y0, x, z, y1, arc);
-      await ctx.tween(dur, (k, t) => {
+      const dist = Math.hypot(x - x0, z - z0);
+      const flyHeading = dist > 0.2 ? headingTo(x - x0, z - z0) : S.heading;
+      await ctx.tween(dur, (k, t, dt) => {
         S.x = lerp(x0, x, k); S.z = lerp(z0, z, k);
-        S.y = yAt(k, t / dur);
-        if (Math.hypot(x - x0, z - z0) > 0.2 && k < 0.85) S.heading += wrapAngle(headingTo(x - x0, z - z0) - S.heading) * 0.12;
-        if ((flapT += 1 / 60) > 0.22) { flapT = 0; sound.flap(); }
+        S.y = yAt(k);
+        if (dist > 0.2 && k < 0.85) S.heading += wrapAngle(flyHeading - S.heading) * (1 - Math.exp(-8 * dt));
+        if ((flapT += dt) > 0.22) { flapT = 0; sound.flap(); }
       });
       S.forceLayer = null;
       S.y = y1;
@@ -390,15 +392,15 @@ function renderStats() {
 renderStats();
 
 // ── 액션들 ─────────────────────────────────────────────
-const BED_FOOT = [8.25, 7.85];
+const BED_FOOT = [8.55, 7.85];
 const BED_REST = [3.65, 7.85]; // 누웠을 때 침대 이불 정중앙에 자리 잡는 위치
-const OPEN_SPOT = [5.2, 5.1];  // 방 중앙, 가구에 가리지 않는 빈 바닥
+const OPEN_SPOT = [5.2, 4.35]; // 방 중앙, 가구에 가리지 않는 빈 바닥
 const DESK_SPOT = [7.15, 1.15], // 책상 가죽 매트 중앙
-      DESK_TOP = FURNITURE.find(f => f.id === 'desk').top;
-const DRAWER_SPOT = [1.45, 2.35], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
+      DESK_TOP = FURNITURE_MAP.desk.top;
+const DRAWER_SPOT = [1.45, 2.35], DRAWER_TOP = FURNITURE_MAP.drawer.top;
 const SHELF_HOVER = [7.6, 1.35]; // 선반 앞 (책상 위 공중)
 const LIE_HEADING = Math.PI * 0.4;
-const BED_TOP = FURNITURE.find(f => f.id === 'bed').top;
+const BED_TOP = FURNITURE_MAP.bed.top;
 
 async function goLieDown(ctx) {
   if (crow.t.lie < 0.9) {
@@ -917,6 +919,7 @@ const ROOM_CENTER = [1360, 775];
 const cam = { fx: ROOM_CENTER[0], fy: ROOM_CENTER[1], zoom: 1, s: 1, tx: 0, ty: 0 };
 let vw = 1, vh = 1;
 new ResizeObserver(() => { vw = viewport.clientWidth; vh = viewport.clientHeight; }).observe(viewport);
+let lastStageTx = '';
 function updateCamera(dt) {
   let base, wantZoom, wx, wy;
   if (fixCam) {
@@ -940,13 +943,16 @@ function updateCamera(dt) {
   cam.s = base * cam.zoom;
   cam.tx = vw / 2 - cam.fx * cam.s;
   cam.ty = vh / 2 - cam.fy * cam.s;
-  stage.style.transform = `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.s})`;
+  const txStr = `translate(${cam.tx.toFixed(2)}px, ${cam.ty.toFixed(2)}px) scale(${cam.s.toFixed(5)})`;
+  if (txStr !== lastStageTx) { lastStageTx = txStr; stage.style.transform = txStr; }
 }
 
 // ── 메인 루프 ─────────────────────────────────────────
 let last = performance.now();
 const DT_CAP = +(new URLSearchParams(location.search).get('dtcap') || 0.05);
 let statTick = 0;
+let lastCrowZ = -1;
+let lastShadowOp = '';
 function frame(now) {
   const dt = Math.min(DT_CAP, (now - last) / 1000);
   last = now;
@@ -964,24 +970,29 @@ function frame(now) {
   crowRect.size = 6 * cu;
   crowRect.x = ax - 3 * cu;
   crowRect.y = ay - 4.8 * cu;
-  crowCanvas.style.transform = `translate(${crowRect.x}px, ${crowRect.y}px) scale(${crowRect.size / 600})`;
+  crowCanvas.style.transform = `translate(${crowRect.x.toFixed(2)}px, ${crowRect.y.toFixed(2)}px) scale(${(crowRect.size / 600).toFixed(5)})`;
   const layerIdx = S.forceLayer ?? world.crowLayer(S);
   const z = layerIdx * 10 + 5;
-  crowCanvas.style.zIndex = z;
+  if (z !== lastCrowZ) {
+    lastCrowZ = z;
+    crowCanvas.style.zIndex = z;
+    shadowEl.style.zIndex = z;
+  }
 
   // 그림자
-  const surf = (S.surface === 'floor' || S.surface === 'air') ? world.surfaceAt(S.x, S.z, S.y) : (FURNITURE.find(f => f.id === S.surface)?.top ?? 0);
+  const surf = (S.surface === 'floor' || S.surface === 'air') ? world.surfaceAt(S.x, S.z, S.y) : (FURNITURE_MAP[S.surface]?.top ?? 0);
   const [sx, sy] = world.toStage(S.x, S.z, Math.min(surf, S.y));
   const lift = Math.max(0, S.y - surf);
   const ss = cu / 100 * 1.12 * CROW_SCALE * (1 - Math.min(0.5, lift * 0.12)) * (crow.p.lie > 0.5 ? 0 : 1);
-  shadowEl.style.transform = `translate(${sx - 100}px, ${sy - 40}px) scale(${ss})`;
-  shadowEl.style.opacity = 1 - Math.min(0.7, lift * 0.2);
-  shadowEl.style.zIndex = z;
+  shadowEl.style.transform = `translate(${(sx - 100).toFixed(2)}px, ${(sy - 40).toFixed(2)}px) scale(${ss.toFixed(4)})`;
+  const opStr = (1 - Math.min(0.7, lift * 0.2)).toFixed(3);
+  if (opStr !== lastShadowOp) { lastShadowOp = opStr; shadowEl.style.opacity = opStr; }
 
   // 렌더 해상도: 화면에 보이는 크기에 맞춤
   view.setSize(crowRect.size * cam.s * Math.min(2, devicePixelRatio || 1));
-  view.lamp.intensity = lerp(view.lamp.intensity, document.body.classList.contains('lamp') ? 6 : 0, 0.05);
-  const night = document.body.classList.contains('night');
+  const bodyCls = document.body.classList;
+  view.lamp.intensity = lerp(view.lamp.intensity, bodyCls.contains('lamp') ? 6 : 0, 0.05);
+  const night = bodyCls.contains('night');
   view.hemi.intensity = lerp(view.hemi.intensity, night ? 0.55 : 1.25, 0.03);
   view.key.intensity = lerp(view.key.intensity, night ? 1.0 : 2.2, 0.03);
   view.render();
@@ -989,11 +1000,13 @@ function frame(now) {
   fx.update(dt);
   updateCamera(dt);
 
-  // 말풍선 위치
-  const [hx, hy] = headStage(0.15);
-  bubble.style.left = hx * cam.s + cam.tx + 'px';
-  bubble.style.top = hy * cam.s + cam.ty + 'px';
-  if (bubbleTimer > 0 && (bubbleTimer -= dt) <= 0) bubble.classList.remove('show');
+  // 말풍선 위치 (보일 때만 DOM 갱신)
+  if (bubbleTimer > 0) {
+    const [hx, hy] = headStage(0.15);
+    bubble.style.left = (hx * cam.s + cam.tx).toFixed(1) + 'px';
+    bubble.style.top = (hy * cam.s + cam.ty).toFixed(1) + 'px';
+    if ((bubbleTimer -= dt) <= 0) bubble.classList.remove('show');
+  }
 
   // 대기 중이면 가끔 스스로 움직이기
   if (!current) {
