@@ -25,8 +25,9 @@ body[data-mood="water"] { --accent: #7fd19f; --accent2: #b5e082; --bgA: #1d2b2a;
 body[data-mood="book"]  { --accent: #72c2d1; --accent2: #a5c4e8; --bgA: #1c2836; --bgB: #0d141e; }
 body[data-mood="play"]  { --accent: #f0a8b4; --accent2: #edd087; --bgA: #2a2433; --bgB: #13111a; }
 
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; }
+* { box-sizing: border-box; scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html, body { margin: 0; height: 100%; height: 100dvh; overflow: hidden; }
 body {
   font-family: var(--font);
   color: var(--ink);
@@ -162,14 +163,11 @@ body.lamp #lights .lamp { opacity: 1; animation: lampflicker 4s ease-in-out infi
 
 /* ── 오른쪽 패널: 소프트 다크 슬레이트 글래스 + 화이트·틸·샴페인 골드 생기 포인트 ── */
 #panel {
-  position: relative; width: 360px; flex: none; padding: 14px 16px 12px; overflow-y: auto; overflow-x: hidden;
-  display: flex; flex-direction: column; gap: 11px;
+  position: relative; width: 360px; flex: none; padding: 14px 16px 12px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 10px;
   background: linear-gradient(180deg, rgba(31, 36, 48, .92), rgba(18, 21, 30, .96));
   border-left: 1px solid var(--line);
-  scrollbar-width: none;
-  -ms-overflow-style: none;
 }
-#panel::-webkit-scrollbar { display: none; }
 .blob { position: absolute; z-index: -1; opacity: .20; pointer-events: none; animation: drift 16s ease-in-out infinite; will-change: transform; }
 .b1 { width: 380px; height: 340px; left: -120px; top: 0; background: radial-gradient(closest-side, var(--accent), transparent); }
 .b2 { width: 340px; height: 380px; right: -150px; top: 330px; background: radial-gradient(closest-side, var(--accent2), transparent); animation-delay: -5s; animation-duration: 19s; }
@@ -267,11 +265,23 @@ dialog#cardDialog img { display: block; width: 100%; height: auto; }
 dialog#cardDialog form { position: absolute; right: 12px; top: 12px; }
 dialog#cardDialog button { border: 0; border-radius: 99px; padding: 8px 16px; background: #1c2330; color: #fff; font-weight: 700; }
 
+/* 세로가 낮은 데스크톱 화면에서도 스크롤 없이 한 화면에 여유 있게 수용 */
+@media (max-height: 780px) and (min-width: 821px) {
+  #panel { padding: 10px 14px 10px; gap: 8px; }
+  .idc-body { padding: 8px 10px; }
+  .portrait { width: 60px; height: 60px; }
+  .group h2 { margin-bottom: 5px; }
+  .btns { gap: 6px; }
+  .act { padding: 8px 6px 7px; gap: 4px; }
+  .act.wide { padding: 8px 12px; }
+  .ic { width: 32px; height: 32px; }
+}
+
 /* 좁은 화면: 패널을 아래로 */
 @media (max-width: 820px) {
   #app { flex-direction: column; }
   #viewport { flex: 1 1 55%; }
-  #panel { width: 100%; flex: 1 1 45%; border-left: 0; border-top: 1px solid var(--line); }
+  #panel { width: 100%; flex: 1 1 45%; border-left: 0; border-top: 1px solid var(--line); overflow-y: auto; }
   .idc-body { padding-top: 8px; }
   .portrait { width: 70px; height: 70px; }
   .btns.two { grid-template-columns: repeat(4, 1fr); }
