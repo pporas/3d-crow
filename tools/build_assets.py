@@ -100,7 +100,7 @@ sprite(None, 'plant', plant_im)
 chair = load('의자.png')
 cb = bbox(chair)
 legL, legM, legR = np.array([1128, 1212]), np.array([1387, 1349]), np.array([1633, 1214])
-cx, cz, half = 6.45, 3.85, 0.66       # 의자 월드 중심/반폭 (등받이가 +z, 좌석이 책상(-z)을 향함)
+cx, cz, half = 6.45, 2.4, 0.66        # 의자 월드 중심/반폭 (등받이가 +z, 좌석은 책상 밑으로 밀어 넣음 → 뒤로 통로)
 tL, tM, tR = P(cx-half, cz+half), P(cx+half, cz+half), P(cx+half, cz-half)
 s = (np.linalg.norm(tR - tL) / np.linalg.norm(legR - legL))
 off = ((tL + tM + tR) - s*(legL + legM + legR)) / 3

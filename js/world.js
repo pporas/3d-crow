@@ -6,6 +6,9 @@
 export const STAGE_W = 2720;
 export const STAGE_H = 1530;
 export const ROOM = 10;
+// 크로우 크기(월드 배율)와 실제 몸 반폭. 길찾기는 이 반폭만큼 가구에서 떨어져 다녀서 몸이 가구에 겹치지 않는다.
+export const CROW_SCALE = 0.8;
+export const CROW_RADIUS = 1.0 * CROW_SCALE;
 
 // 크로우를 그리는 정사영 카메라 각도 (배경 렌더 시점과 비슷하게)
 export const CAM_PITCH = 26 * Math.PI / 180;
@@ -19,7 +22,7 @@ export const FURNITURE = [
   { id: 'drawer', x0: 0.0, x1: 3.0, z0: 0.0, z1: 2.0, h: 2.2, top: 2.2 },
   { id: 'plant',  x0: 0.2, x1: 2.2, z0: 0.2, z1: 1.8, h: 3.2, wall: true },
   { id: 'desk',   x0: 4.3, x1: 8.7, z0: 0.0, z1: 2.75, h: 2.65, top: 2.65 },
-  { id: 'chair',  x0: 5.79, x1: 7.11, z0: 3.19, z1: 4.51, h: 2.7, top: 1.3 },
+  { id: 'chair',  x0: 5.79, x1: 7.11, z0: 1.74, z1: 3.06, h: 2.5 }, // 책상 밑으로 밀어 넣은 의자 (뒤로 통로가 생김)
   { id: 'bed',    x0: 0.0, x1: 7.0, z0: 5.1, z1: 9.7, h: 1.9, top: 1.75 },
 ];
 
@@ -43,7 +46,7 @@ export class World {
     this.Hi = inv3(this.H);
     this.cell = 0.2;
     this.n = Math.round(ROOM / this.cell);
-    this.radius = 0.62;
+    this.radius = CROW_RADIUS;
     this.buildGrid();
   }
 
@@ -95,7 +98,8 @@ export class World {
     const e = 0.05;
     if (c.x >= f.x1 - e || c.z >= f.z1 - e) return true;
     const over = c.x > f.x0 && c.x < f.x1 && c.z > f.z0 && c.z < f.z1;
-    if (over && !f.wall && c.y >= (f.id === 'chair' ? f.h : (f.top ?? f.h)) - 0.1) return true; // 의자는 등받이보다 높아야 앞
+    if (over && !f.wall && c.y >= (f.top ?? f.h) - 0.1) return true;
+    if (!f.wall && c.y >= f.h + 0.25) return true; // 가구보다 높이 떠 있으면 그 가구에 가리지 않는다
     if (f.id === 'shelf' && c.y < 3.0) return true; // 선반 아래쪽은 항상 앞
     return false;
   }
@@ -116,7 +120,7 @@ export class World {
   // 공중 이동 경로의 높이 함수 (k: 수평 진행률 0..1, u: 시간 진행률 0..1).
   // 지나가는 가구보다 항상 높게 날도록, 가구 앞에서 미리 고도를 올린다.
   flightProfile(x0, z0, y0, x1, z1, y1, arc = 0.6) {
-    const N = 60, D = Math.hypot(x1 - x0, z1 - z0), M = 0.4, CLEAR = 0.3, CLIMB = 2.2;
+    const N = 60, D = Math.hypot(x1 - x0, z1 - z0), M = CROW_RADIUS, CLEAR = 0.3, CLIMB = 2.6;
     const ign = new Set([this.standingOn(x0, z0, y0), this.standingOn(x1, z1, y1)].filter(Boolean));
     const need = new Float32Array(N + 1);
     for (let i = 0; i <= N; i++) {
@@ -139,7 +143,7 @@ export class World {
       const base = lerp(y0, y1, k) + arc * Math.sin(Math.PI * k);
       const fi = k * N, i = Math.min(N - 1, Math.floor(fi));
       const e = lerp(env[i], env[i + 1], fi - i);
-      const ramp = Math.min(smooth(u / 0.22), smooth((1 - u) / 0.22));
+      const ramp = Math.min(smooth(u / 0.14), smooth((1 - u) / 0.14)); // 거의 수직으로 떠오르고 내려앉기
       return base + Math.max(0, e - base) * ramp;
     };
   }
@@ -150,7 +154,7 @@ export class World {
     this.free = new Uint8Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = (i + 0.5) * this.cell, z = (j + 0.5) * this.cell;
-      let ok = x > 0.55 && z > 0.55 && x < ROOM - 0.45 && z < ROOM - 0.45;
+      let ok = x > r && z > r && x < ROOM - 0.5 && z < ROOM - 0.5;
       for (const f of FURNITURE) {
         if (f.wall || !ok) continue;
         if (x > f.x0 - r && x < f.x1 + r && z > f.z0 - r && z < f.z1 + r) ok = false;
@@ -251,7 +255,7 @@ export class World {
     const [sx, sz] = this.walkable(fromX, fromZ) ? [fromX, fromZ] : this.nearestWalkable(fromX, fromZ);
     const comp = this.compAt(sx, sz);
     for (let t = 0; t < 200; t++) {
-      const x = 1 + Math.random() * 8.5, z = 1 + Math.random() * 8.5;
+      const x = 0.5 + Math.random() * 9.2, z = 0.5 + Math.random() * 9.2;
       if (this.walkable(x, z) && this.compAt(x, z) === comp) return [x, z];
     }
     return [8.5, 6.5];

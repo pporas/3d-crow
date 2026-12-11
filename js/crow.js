@@ -33,15 +33,18 @@ function beakGeometry(len, wid, hgt, hook) {
   return g;
 }
 
+// 몸통 옆모습 [높이, 반지름]: 아래가 넓고 위가 둥근 종 모양
+const PROFILE = [[0, 0], [0.02, 0.46], [0.08, 0.75], [0.2, 0.91], [0.4, 0.99], [0.6, 1.01], [0.8, 0.98], [1.0, 0.92], [1.15, 0.85], [1.3, 0.79], [1.42, 0.73], [1.53, 0.65], [1.63, 0.55], [1.71, 0.44], [1.77, 0.3], [1.81, 0.15], [1.83, 0]];
+const DEPTH = 0.9;    // 앞뒤로 살짝 납작
+const TAIL_UP = 0.36; // 꼬리가 위로 들린 각도
+
 export const PALETTE = {
   feather: 0x3a3e47,
-  featherDark: 0x2d3038,
+  featherDark: 0x34373f,
   featherLight: 0x4b505b,
   beak: 0x7d828c,
   feet: 0x6c717a,
   mouth: 0xc9707a,
-  blanket: 0x2a6886,
-  sheet: 0xe8ecef,
 };
 
 export class Crow {
@@ -56,8 +59,8 @@ export class Crow {
 
     const M = {
       feather: mat(PALETTE.feather, 0.88),
-      dark: mat(PALETTE.featherDark, 0.9),
-      light: mat(0x40444d, 0.95),
+      dark: mat(PALETTE.featherDark, 0.88),
+      light: mat(0x3f434c, 0.97),
       beak: mat(PALETTE.beak, 0.45),
       beakDark: mat(0x5f646d, 0.5),
       feet: mat(PALETTE.feet, 0.6),
@@ -69,31 +72,40 @@ export class Crow {
     this.M = M;
     const T = this.tiltG;
 
-    // 몸통: 아래가 살짝 넓은 달걀형
-    const bodyGeo = new THREE.SphereGeometry(1, 48, 36);
+    // 몸통: ID 카드 턴어라운드처럼 위는 둥근 돔, 아래쪽이 넓은 종 모양 (회전체)
+    const prof = new THREE.CatmullRomCurve3(PROFILE.map(([y, r]) => new THREE.Vector3(r, y, 0)));
+    const pts = prof.getPoints(48).map(v => new THREE.Vector2(Math.max(0, v.x), v.y));
+    pts[0].x = 0; pts[pts.length - 1].x = 0;
+    this.radiusAt = (y) => { // 높이 y에서 몸통 반지름
+      for (let i = 1; i < pts.length; i++) if (pts[i].y >= y) {
+        const a = pts[i - 1], b = pts[i]; return lerp(a.x, b.x, (y - a.y) / Math.max(1e-6, b.y - a.y));
+      }
+      return 0;
+    };
+    const bodyGeo = new THREE.LatheGeometry(pts, 56);
     const bp = bodyGeo.attributes.position;
-    for (let i = 0; i < bp.count; i++) {
-      const y = bp.getY(i);
-      const k = 1 + (-y) * 0.06 + (y > 0.6 ? -(y - 0.6) * 0.05 : 0);
-      bp.setXYZ(i, bp.getX(i) * k * 0.94, y * 0.9, bp.getZ(i) * k * 0.9);
-    }
+    for (let i = 0; i < bp.count; i++) bp.setZ(i, bp.getZ(i) * DEPTH);
     bodyGeo.computeVertexNormals();
     this.bodyMesh = new THREE.Mesh(bodyGeo, M.feather);
-    this.bodyMesh.position.y = 0.96;
     T.add(this.bodyMesh);
+    // 몸통 표면 위의 점 (a: 정면 기준 각도)
+    const surf = (y, a, out = 0) => {
+      const r = this.radiusAt(y) + out;
+      return new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r * DEPTH);
+    };
+    const onSurface = (m, y, a, out = 0) => {
+      m.position.copy(surf(y, a, out));
+      m.lookAt(m.position.clone().add(new THREE.Vector3(Math.sin(a), 0.15, Math.cos(a))));
+      return m;
+    };
 
-    // 가슴 깃털 뭉치
-    for (const [x, y, s] of [[-0.18, 0.56, 0.19], [0.18, 0.56, 0.19], [0, 0.46, 0.21], [-0.34, 0.44, 0.14], [0.34, 0.44, 0.14]]) {
-      const t = blob(s, 1, 0.8, 0.42, M.light, 18);
-      const z = Math.sqrt(Math.max(0, 1 - ((y - 0.96) / 0.9) ** 2 - (x / 0.94) ** 2)) * 0.9;
-      t.position.set(x, y, z - 0.03);
-      T.add(t);
-    }
-    // 정수리 깃털 몇 가닥
-    for (const [x, rz] of [[-0.06, 0.35], [0.06, -0.3]]) {
-      const f = blob(0.12, 0.45, 1, 0.5, M.feather, 14);
-      f.position.set(x, 1.86, 0.05);
-      f.rotation.z = rz;
+    // 가슴: 부리 아래 살짝 밝은 보송한 깃털 (끝이 아래로 뾰족한 비늘 모양)
+    const bib = blob(0.36, 1.0, 0.6, 0.14, M.light, 28);
+    onSurface(bib, 0.83, 0, -0.045);
+    T.add(bib);
+    for (const a of [-0.42, -0.21, 0, 0.21, 0.42]) {      // 아래 가장자리는 보송보송 물결
+      const f = blob(0.11, 1, 1.15, 0.2, M.light, 14);
+      onSurface(f, 0.6 + Math.abs(a) * 0.22, a, -0.035);
       T.add(f);
     }
 
@@ -103,60 +115,59 @@ export class Crow {
     this.eyes = [];
     for (const sx of [-1, 1]) {
       const g = new THREE.Group();
-      g.position.set(sx * 0.33, 1.2, 0.76);
-      g.rotation.y = sx * 0.38;
-      const e = blob(0.115, 1, 1.12, 0.55, M.eye, 20);
+      onSurface(g, 1.24, sx * 0.47, -0.035);
+      const e = blob(0.095, 0.95, 1.18, 0.55, M.eye, 20);
       g.add(e);
-      const s1 = blob(0.036, 1, 1, 0.5, M.shine, 10);
-      s1.position.set(sx * 0.02 + 0.03, 0.045, 0.06);
+      const s1 = blob(0.032, 1, 1, 0.5, M.shine, 10);
+      s1.position.set(sx * 0.015 + 0.025, 0.045, 0.05);
       g.add(s1);
-      const s2 = blob(0.017, 1, 1, 0.5, M.shine, 8);
-      s2.position.set(-0.03, -0.04, 0.06);
+      const s2 = blob(0.015, 1, 1, 0.5, M.shine, 8);
+      s2.position.set(-0.025, -0.04, 0.05);
       g.add(s2);
       this.face.add(g);
       this.eyes.push(g);
       const blush = blob(0.1, 1.3, 0.7, 0.3, M.blush, 12);
-      blush.position.set(sx * 0.5, 0.98, 0.7);
-      blush.rotation.y = sx * 0.6;
+      onSurface(blush, 1.02, sx * 0.62, -0.03);
       this.face.add(blush);
     }
     this.beakPivot = new THREE.Group();
-    this.beakPivot.position.set(0, 1.0, 0.8);
-    this.beakPivot.rotation.x = 0.12;
+    this.beakPivot.position.copy(surf(1.12, 0, -0.07));
+    this.beakPivot.rotation.x = 0.16;
     this.face.add(this.beakPivot);
-    const upper = new THREE.Mesh(beakGeometry(0.42, 0.21, 0.13, 0.07), M.beak);
-    upper.position.set(0, 0.02, 0);
+    // 크고 넓은 회색 부리 (끝이 살짝 아래로 굽음)
+    const upper = new THREE.Mesh(beakGeometry(0.52, 0.27, 0.16, 0.1), M.beak);
+    upper.position.set(0, 0.03, 0);
     this.beakPivot.add(upper);
-    const mouth = blob(0.11, 1.3, 0.5, 1, M.mouth, 14);
-    mouth.position.set(0, -0.03, 0.02);
+    const mouth = blob(0.13, 1.4, 0.5, 1, M.mouth, 14);
+    mouth.position.set(0, -0.03, 0.03);
     this.beakPivot.add(mouth);
     this.lowerBeak = new THREE.Group();
-    this.lowerBeak.position.set(0, -0.04, -0.02);
+    this.lowerBeak.position.set(0, -0.05, -0.02);
     this.beakPivot.add(this.lowerBeak);
-    const lower = new THREE.Mesh(beakGeometry(0.3, 0.16, 0.07, 0.0), M.beakDark);
-    lower.position.set(0, -0.02, 0.02);
+    const lower = new THREE.Mesh(beakGeometry(0.38, 0.2, 0.07, 0.0), M.beakDark);
+    lower.position.set(0, -0.02, 0.03);
     this.lowerBeak.add(lower);
     // 소품을 무는 지점
     this.beakTip = new THREE.Object3D();
-    this.beakTip.position.set(0, -0.06, 0.36);
+    this.beakTip.position.set(0, -0.06, 0.44);
     this.beakPivot.add(this.beakTip);
 
-    // 날개
+    // 날개: 어깨에서 몸 옆에 붙어 내려오고, 아래 끝이 깃털 몇 가닥으로 살짝 벌어진다
     this.wings = [];
     for (const sx of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(sx * 0.8, 1.18, -0.05);
+      pivot.position.set(sx * this.radiusAt(1.2) * 0.9, 1.2, -0.06);
       const w = new THREE.Group();
       pivot.add(w);
-      const main = blob(1, 0.17, 0.52, 0.5, M.dark, 24);
-      main.position.set(sx * 0.05, -0.33, -0.02);
-      main.rotation.z = sx * 0.12;
+      const main = blob(1, 0.19, 0.52, 0.55, M.dark, 28);
+      main.position.set(sx * 0.1, -0.38, -0.04);
+      main.rotation.z = sx * 0.13;
       w.add(main);
       for (let k = 0; k < 3; k++) {
-        const f = blob(1, 0.11, 0.3, 0.14, M.dark, 14);
-        f.position.set(sx * (0.08 + k * 0.01), -0.62 - k * 0.05, -0.28 - k * 0.14);
-        f.rotation.x = -0.5 - k * 0.15;
-        f.rotation.z = sx * 0.1;
+        const f = blob(1, 0.12, 0.3, 0.14, M.dark, 14);
+        f.position.set(sx * (0.23 + k * 0.012), -0.76 + k * 0.03, 0.12 - k * 0.2);
+        f.rotation.x = -0.25 - k * 0.32;
+        f.rotation.z = sx * 0.2;
         w.add(f);
       }
       pivot.userData.side = sx;
@@ -164,14 +175,14 @@ export class Crow {
       this.wings.push(pivot);
     }
 
-    // 꼬리: 뒤쪽 아래 부채꼴
+    // 꼬리: 뒤쪽 아래에서 살짝 위로 뻗은 둥근 부채꼴
     this.tail = new THREE.Group();
-    this.tail.position.set(0, 0.42, -0.72);
-    this.tail.rotation.x = 0.55;
-    for (const a of [-0.5, -0.17, 0.17, 0.5]) {
-      const f = blob(1, 0.17, 0.07, 0.42, M.dark, 16);
-      f.position.set(Math.sin(a) * 0.28, 0, -Math.cos(a) * 0.28 - 0.05);
-      f.rotation.y = a;
+    this.tail.position.copy(surf(0.38, Math.PI, -0.12));
+    this.tail.rotation.x = TAIL_UP;
+    for (const a of [-0.5, -0.25, 0, 0.25, 0.5]) {
+      const f = blob(1, 0.15, 0.06, 0.36, M.dark, 16);
+      f.position.set(Math.sin(a) * 0.24, -Math.abs(a) * 0.12, -Math.cos(a) * 0.24 - 0.1);
+      f.rotation.set(-Math.abs(a) * 0.25, a, 0);
       this.tail.add(f);
     }
     T.add(this.tail);
@@ -180,7 +191,7 @@ export class Crow {
     this.feet = [];
     for (const sx of [-1, 1]) {
       const g = new THREE.Group();
-      g.position.set(sx * 0.32, 0.05, 0.18);
+      g.position.set(sx * 0.3, 0.05, 0.42);
       for (const a of [-0.45, 0, 0.45]) {
         const toe = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.17, 4, 8), M.feet);
         toe.rotation.x = Math.PI / 2;
@@ -201,23 +212,9 @@ export class Crow {
       this.feet.push(g);
     }
 
-    // 침대용 이불 (루트 기준: 크로우가 바라보는 +z 쪽으로 덮인다)
-    this.blanket = new THREE.Group();
-    const quilt = blob(1, 1.3, 0.5, 1.5, mat(PALETTE.blanket, 0.95), 40);
-    quilt.position.set(0, 0.22, 0.95);
-    this.blanket.add(quilt);
-    const hem = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 1.7, 6, 16), mat(PALETTE.sheet, 0.9));
-    hem.rotation.z = Math.PI / 2;
-    hem.position.set(0, 0.62, 0.42);
-    hem.rotation.x = 0.5;
-    hem.scale.set(1, 1, 0.8);
-    this.blanket.add(hem);
-    this.blanket.visible = false;
-    this.root.add(this.blanket);
-
     // 누운 자세: 베개에 등을 기대듯 뒤로 약 55° 젖힌다
     this.lieQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.98);
-    this.center = new THREE.Vector3(0, 0.96, 0);
+    this.center = new THREE.Vector3(0, 0.92, 0);
 
     // 현재값(p)과 목표값(t)
     const base = { lie: 0, sit: 0, flap: 0, walk: 0, tiltX: 0, roll: 0, squash: 1, wingL: 0, wingR: 0, beak: 0, eye: 1, look: 0, lookUp: 0, blanket: 0, blush: 0, hop: 0, feetUp: 0 };
@@ -281,7 +278,7 @@ export class Crow {
       wg.rotation.z = -sx * (Math.max(0, flapA) * 1.1 + p.flap * 0.5 + extra + Math.sin(wp) * 0.05 * w);
       wg.rotation.x = -flapA * 0.25;
     }
-    this.tail.rotation.x = 0.55 + Math.sin(wp * 2) * 0.06 * w + p.flap * 0.2;
+    this.tail.rotation.x = TAIL_UP + Math.sin(wp * 2) * 0.06 * w + p.flap * 0.2;
 
     // 부리
     const talkOpen = this.talk > 0 ? (0.5 + 0.5 * Math.sin(this.time * 26)) * this.talk : 0;
@@ -291,7 +288,7 @@ export class Crow {
     this.feet.forEach((f, i) => {
       const ph = Math.sin(wp + i * Math.PI);
       f.position.y = 0.05 + Math.max(0, ph) * 0.12 * w + p.feetUp * 0.25;
-      f.position.z = 0.18 + ph * 0.08 * w;
+      f.position.z = 0.42 + ph * 0.08 * w;
       f.visible = p.sit < 0.6;
       f.rotation.x = -p.feetUp * 0.8;
     });
@@ -302,9 +299,6 @@ export class Crow {
     const c = this.center.clone().applyQuaternion(q);
     this.pose.position.copy(this.center).sub(c).add(new THREE.Vector3(0, -0.3 * p.lie + p.hop, -0.15 * p.lie)); // 깡충: 몸과 발이 함께 뜬다
 
-    this.blanket.visible = p.blanket > 0.02;
-    this.blanket.scale.set(1, 1, Math.max(0.01, p.blanket));
-    this.blanket.position.z = (1 - p.blanket) * 1.4;
 
     this.root.rotation.y = this.heading;
   }
