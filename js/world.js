@@ -19,11 +19,11 @@ const VERT_UNIT = Math.cos(CAM_PITCH);
 // h: 윗면 높이, top: 크로우가 올라설 수 있는 면의 높이
 export const FURNITURE = [
   { id: 'shelf',  x0: 5.2, x1: 8.8, z0: 0.0, z1: 0.9, h: 6.0, wall: true },
-  { id: 'drawer', x0: 0.0, x1: 2.3, z0: 0.0, z1: 1.9, h: 2.0, top: 2.0 },
-  { id: 'plant',  x0: 0.1, x1: 1.4, z0: 0.2, z1: 1.6, h: 2.9, wall: true },
+  { id: 'drawer', x0: 0.0, x1: 2.6, z0: 0.0, z1: 2.2, h: 1.9, top: 1.9 },
+  { id: 'plant',  x0: 0.1, x1: 1.5, z0: 0.3, z1: 1.8, h: 2.8, wall: true },
   { id: 'desk',   x0: 5.0, x1: 9.2, z0: 0.0, z1: 2.5, h: 2.45, top: 2.45 },
-  { id: 'chair',  x0: 5.6, x1: 7.3, z0: 2.6, z1: 4.0, h: 2.2 }, // 책상 앞쪽에 단정히 배치한 의자
-  { id: 'bed',    x0: 0.0, x1: 6.2, z0: 5.2, z1: 9.4, h: 1.8, top: 1.65 },
+  { id: 'chair',  x0: 5.8, x1: 7.4, z0: 2.7, z1: 4.1, h: 2.2 }, // 책상 앞쪽에 단정히 배치한 의자
+  { id: 'bed',    x0: 0.0, x1: 6.1, z0: 5.3, z1: 9.5, h: 1.8, top: 1.65 },
 ];
 
 const lerp = (a, b, t) => a + (b - a) * t;

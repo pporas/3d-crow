@@ -888,18 +888,18 @@ export class CrowView {
     );
     this.camera.lookAt(0, 0, 0);
 
-    this.hemi = new THREE.HemisphereLight(0xd8e1ff, 0x8e725c, 1.45);
+    this.hemi = new THREE.HemisphereLight(0xe4e9f2, 0x454954, 1.35);
     this.scene.add(this.hemi);
-    this.key = new THREE.DirectionalLight(0xffe9cc, 2.15);
+    this.key = new THREE.DirectionalLight(0xfcfaf5, 2.2);
     this.key.position.set(-3, 6.5, 4.5);
     this.scene.add(this.key);
-    this.fill = new THREE.DirectionalLight(0xb2c6ff, 0.95);
+    this.fill = new THREE.DirectionalLight(0xd4dce8, 0.95);
     this.fill.position.set(6, 3.5, 6);
     this.scene.add(this.fill);
-    this.rim = new THREE.DirectionalLight(0xeef4ff, 1.15);
+    this.rim = new THREE.DirectionalLight(0xffffff, 1.3);
     this.rim.position.set(-4, 4, -6);
     this.scene.add(this.rim);
-    this.lamp = new THREE.PointLight(0xffc77a, 0, 8, 1.5);
+    this.lamp = new THREE.PointLight(0xfff1d6, 0, 8, 1.5);
     this.lamp.position.set(-1, 3.5, -2.5);
     this.scene.add(this.lamp);
     this.size = 0;

@@ -15,7 +15,10 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const headingTo = (dx, dz) => Math.atan2(dx, dz);
 const FACE_CAMERA = Math.PI / 4;
 
-const layout = await (await fetch('assets/layout.json')).json();
+const ASSET_VER = '3';
+const layoutRes = await fetch(`assets/layout.json?v=${ASSET_VER}`);
+if (!layoutRes.ok) throw new Error(`layout.json load failed (${layoutRes.status})`);
+const layout = await layoutRes.json();
 const world = new World(layout);
 const viewport = $('#viewport');
 const stage = $('#stage');
@@ -26,7 +29,7 @@ const layerEls = {};
 FURNITURE.forEach((f, i) => {
   const L = layout.layers[f.id];
   const img = document.createElement('img');
-  img.src = `assets/${f.id}.webp`;
+  img.src = `assets/${f.id}.webp?v=${ASSET_VER}`;
   img.className = `layer ${f.id}`;
   img.alt = '';
   img.draggable = false;
@@ -39,6 +42,7 @@ const alphaMaps = {};
 function buildAlphaMaps() {
   for (const f of FURNITURE) {
     const img = layerEls[f.id], L = layout.layers[f.id];
+    if (!img.complete || !img.naturalWidth) continue;
     const w = Math.ceil(L.w / 4), h = Math.ceil(L.h / 4);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -393,7 +397,7 @@ const BED_REST = [2.95, 7.20]; // 누웠을 때 침대 이불 정중앙에 자�
 const OPEN_SPOT = [8.1, 5.4];  // 방 앞쪽, 가구에 가리지 않는 빈 바닥
 const DESK_SPOT = [6.35, 1.15], // 책상 가죽 매트 중앙
       DESK_TOP = FURNITURE.find(f => f.id === 'desk').top;
-const DRAWER_SPOT = [1.62, 0.92], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
+const DRAWER_SPOT = [1.88, 1.18], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
 const SHELF_HOVER = [7.25, 1.45]; // 선반 앞 (책상 위 공중)
 const LIE_HEADING = Math.PI * 0.4;
 const BED_TOP = FURNITURE.find(f => f.id === 'bed').top;
