@@ -185,11 +185,13 @@ function makeCtx(tok) {
       sound.boing();
       const x0 = S.x, z0 = S.z, y0 = S.y;
       S.forceLayer = layer;
+      S.surface = 'air';
       crow.set({ squash: 1.12, wingL: 0.5, wingR: 0.5 });
+      const yAt = world.flightProfile(x0, z0, y0, x, z, y1, h);
       await ctx.tween(dur, (k, t) => {
         const u = t / dur;
         S.x = lerp(x0, x, u); S.z = lerp(z0, z, u);
-        S.y = lerp(y0, y1, u) + h * 4 * u * (1 - u);
+        S.y = yAt(u);
       }, k => k);
       S.forceLayer = null;
       S.y = y1;
@@ -200,14 +202,18 @@ function makeCtx(tok) {
       const x0 = S.x, z0 = S.z, y0 = S.y;
       crow.set({ flap: 1, tiltX: 0.18 });
       S.forceLayer = layer;
+      S.surface = 'air';
       let flapT = 0;
+      const yAt = world.flightProfile(x0, z0, y0, x, z, y1, arc);
       await ctx.tween(dur, (k, t) => {
         S.x = lerp(x0, x, k); S.z = lerp(z0, z, k);
-        S.y = lerp(y0, y1, k) + arc * Math.sin(Math.PI * k);
+        S.y = yAt(k, t / dur);
         if (Math.hypot(x - x0, z - z0) > 0.2 && k < 0.85) S.heading += wrapAngle(headingTo(x - x0, z - z0) - S.heading) * 0.12;
         if ((flapT += 1 / 60) > 0.22) { flapT = 0; sound.flap(); }
       });
       S.forceLayer = null;
+      S.y = y1;
+      crow.set({ flap: 0, tiltX: 0 });
     },
     say: (text, sec) => say(text, sec),
   };
@@ -228,6 +234,7 @@ async function act(name, fn, { mood = 'idle', status = '', keepBed = false } = {
   if (!name.startsWith('idle') && name !== 'poke') bubble.classList.remove('show');
   try {
     await recover(ctx, keepBed);
+    if (S.surface === 'air' && IN_PLACE.has(name)) await land(ctx);
     await fn(ctx);
   } catch (e) {
     if (!(e instanceof Interrupt)) console.error(e);
@@ -242,38 +249,101 @@ async function act(name, fn, { mood = 'idle', status = '', keepBed = false } = {
   }
 }
 
-// 어떤 상태에서든 바닥에 바로 선 기본 자세로 돌아오기
+// 자세·소품만 정리한다. 자리는 그대로 두고, 다음 행동이 지금 있는 곳에서 바로 출발한다.
 async function recover(ctx, keepBed) {
   dropProps();
   crow.sleeping = false; crow.talk = 0;
   $('#listenMeter').hidden = true;
-  crow.set({ sit: 0, flap: 0, walk: 0, tiltX: 0, roll: 0, squash: 1, wingL: 0, wingR: 0, beak: 0, eye: 1, look: 0, lookUp: 0, feetUp: 0 });
-  if (!keepBed) { crow.set({ lie: 0, blanket: 0 }); }
+  crow.set({ sit: 0, flap: 0, walk: 0, tiltX: 0, roll: 0, squash: 1, wingL: 0, wingR: 0, beak: 0, eye: 1, look: 0, lookUp: 0, feetUp: 0, hop: 0 });
   document.body.classList.remove('lamp');
-  if (!keepBed) document.body.classList.remove('night');
-  if (S.surface === 'bed') {
-    if (keepBed) return;
-    await ctx.wait(0.35);
-    await ctx.walkTo(6.3, 7.35, 2.3, true); // 침대 위에서 발치로
-    await ctx.hopTo(7.85, 7.4, 0, { h: 0.9, layer: 6 });
-    S.surface = 'floor';
-  } else if (S.surface === 'desk' || S.surface === 'chair') {
-    await ctx.hopTo(7.85, 3.9, 0, { h: 1.0, dur: 0.6, layer: 6 });
-    S.surface = 'floor';
-  } else if (S.surface === 'drawer') {
-    await ctx.flyTo(...OPEN_SPOT, 0, { dur: 1.5, arc: 0.8, layer: 6 });
-    crow.set({ flap: 0, tiltX: 0 });
-    S.surface = 'floor';
-  } else if (S.y > 0.01) {
-    const [nx, nz] = world.nearestWalkable(S.x, S.z);
-    await ctx.flyTo(nx, nz, 0, { dur: 0.8, arc: 0.2, layer: 6 });
-    crow.set({ flap: 0, tiltX: 0 });
+  if (!keepBed) {
+    document.body.classList.remove('night');
+    await standUp(ctx);
+  }
+  if (S.surface === 'air' && S.y < 0.05) { S.y = 0; S.surface = 'floor'; }
+}
+
+// 날다가 끊겼을 때: 바로 아래 가구 윗면이나 가까운 바닥에 내려앉기
+const IN_PLACE = new Set(['wave', 'talk', 'poke', 'idle-move', 'wake']);
+async function land(ctx) {
+  let below = null;
+  for (const f of FURNITURE) {
+    if (f.top == null || f.id === 'chair' || f.top > S.y + 0.05) continue;
+    if (S.x >= f.x0 && S.x <= f.x1 && S.z >= f.z0 && S.z <= f.z1 && (!below || f.top > below.top)) below = f;
+  }
+  if (below) {
+    await ctx.flyTo(S.x, S.z, below.top, { dur: 0.5, arc: 0.05 });
+    S.surface = below.id;
+  } else {
+    const [nx, nz] = world.nearestWalkable(S.x, S.z, MAIN_COMP());
+    await flyDirect(ctx, nx, nz, 0);
     S.surface = 'floor';
   }
-  if (S.surface === 'floor' && !world.walkable(S.x, S.z)) {
-    const [nx, nz] = world.nearestWalkable(S.x, S.z);
-    await ctx.walkTo(nx, nz);
+}
+
+// 침대에 누워 있었다면 이불을 걷고 일어나 앉는다
+async function standUp(ctx) {
+  if (crow.t.lie > 0 || crow.p.lie > 0.05) {
+    crow.set({ lie: 0, blanket: 0 });
+    await ctx.wait(0.6);
   }
+}
+
+const MAIN_COMP = () => world.compAt(...OPEN_SPOT);
+const onFloor = () => S.surface === 'floor' && S.y < 0.05;
+
+// 지금 있는 곳(바닥·가구 위·공중 어디든)에서 목적지로 곧장 날아간다
+async function flyDirect(ctx, x, z, y) {
+  const d = Math.hypot(x - S.x, z - S.z), dy = Math.abs(y - S.y);
+  if (d + dy < 0.05) return;
+  if (d > 0.3) await ctx.turnTo(headingTo(x - S.x, z - S.z), 12);
+  crow.set({ squash: 0.82 }); await ctx.wait(0.1);
+  sound.flap();
+  await ctx.flyTo(x, z, y, { dur: clamp(0.75 + d * 0.2 + dy * 0.08, 0.8, 2.1), arc: clamp(0.25 + d * 0.1, 0.3, 1.0) });
+  crow.set({ squash: 0.86 }); await ctx.wait(0.1); crow.set({ squash: 1 });
+}
+
+// 목적지(바닥 또는 가구 윗면)로 이동. 처음 위치로 돌아가지 않고 지금 자리에서 바로 출발한다.
+async function travel(ctx, x, z, y = 0, surface = 'floor') {
+  await standUp(ctx);
+  if (surface === 'floor') {
+    [x, z] = world.nearestWalkable(x, z, MAIN_COMP());
+    if (onFloor()) return ctx.walkTo(x, z);
+    if (S.surface === 'bed' && Math.hypot(x - BED_FOOT[0], z - BED_FOOT[1]) < 3.5) {
+      // 침대 발치 쪽이면 걸어 나와서 폴짝
+      await ctx.walkTo(6.3, clamp(S.z, 6.2, 8.6), 2.3, true);
+      await ctx.hopTo(BED_FOOT[0], clamp(S.z, 6.2, 8.6), 0, { h: 0.9 });
+      S.surface = 'floor';
+      return ctx.walkTo(x, z);
+    }
+    await flyDirect(ctx, x, z, 0);
+    S.surface = 'floor';
+    return;
+  }
+  // 이미 같은 가구 위: 그 위에서 걸어서 자리만 옮김
+  if (S.surface === surface && Math.abs(S.y - y) < 0.1) {
+    if (Math.hypot(x - S.x, z - S.z) > 0.05) await ctx.walkTo(x, z, 1.8, true);
+    return;
+  }
+  if (onFloor() && surface === 'desk' && Math.hypot(S.x - 7.85, S.z - 3.9) < 3.2) {
+    // 가까우면 의자를 밟고 책상으로
+    await ctx.walkTo(7.85, 3.9);
+    await ctx.hopTo(6.5, 3.75, 1.3, { h: 0.7, dur: 0.5, layer: 5 });
+    S.surface = 'chair';
+    await ctx.wait(0.15);
+    await ctx.hopTo(x, z, y, { h: 0.7, dur: 0.5, layer: 5 });
+    S.surface = surface;
+    return;
+  }
+  if (onFloor() && surface === 'bed' && Math.hypot(S.x - BED_FOOT[0], S.z - BED_FOOT[1]) < 3.2) {
+    await ctx.walkTo(...BED_FOOT);
+    await ctx.hopTo(6.3, 7.38, BED_TOP, { h: 1.1, dur: 0.6 });
+    S.surface = 'bed';
+    await ctx.walkTo(x, z, 1.6, true);
+    return;
+  }
+  await flyDirect(ctx, x, z, y);
+  S.surface = surface;
 }
 
 // ── 소품 ───────────────────────────────────────────────
@@ -332,18 +402,16 @@ renderStats();
 const BED_FOOT = [7.85, 7.4];
 const BED_REST = [2.35, 7.35];
 const OPEN_SPOT = [8.1, 4.7]; // 방 앞쪽, 가구에 가리지 않는 빈 바닥
+const DESK_SPOT = [6.0, 1.95], DESK_TOP = FURNITURE.find(f => f.id === 'desk').top;
+const DRAWER_SPOT = [2.45, 0.85], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
+const SHELF_HOVER = [7.05, 1.25]; // 선반 앞 (책상 위 공중)
 const LIE_HEADING = Math.PI * 0.4;
 const BED_TOP = FURNITURE.find(f => f.id === 'bed').top;
 
 async function goLieDown(ctx) {
-  if (S.surface !== 'bed') {
-    await ctx.walkTo(...BED_FOOT);
-    await ctx.hopTo(6.3, 7.38, BED_TOP, { h: 1.1, dur: 0.6, layer: 6 });
-    S.surface = 'bed';
-    await ctx.walkTo(BED_REST[0] + 0.6, BED_REST[1], 1.6, true);
+  if (crow.t.lie < 0.9) {
+    await travel(ctx, BED_REST[0] + 0.6, BED_REST[1], BED_TOP, 'bed');
     await ctx.turnTo(LIE_HEADING, 6); // 발치(카메라 쪽)를 보고 돌아서서 베개에 기대 눕는다
-  }
-  if (crow.p.lie < 0.9) {
     S.heading = LIE_HEADING;
     await ctx.tween(0.9, k => { S.x = lerp(BED_REST[0] + 0.6, BED_REST[0], k); });
     crow.set({ lie: 1, squash: 1 });
@@ -432,12 +500,7 @@ const actions = {
 
   async desk() {
     await act('desk', async ctx => {
-      await ctx.walkTo(7.85, 3.9);
-      await ctx.hopTo(6.5, 3.75, 1.3, { h: 0.7, dur: 0.5, layer: 5 });   // 의자 좌석
-      S.surface = 'chair';
-      await ctx.wait(0.15);
-      await ctx.hopTo(6.0, 1.95, 2.65, { h: 0.7, dur: 0.5, layer: 5 });  // 책상 위
-      S.surface = 'desk';
+      await travel(ctx, ...DESK_SPOT, DESK_TOP, 'desk'); // 바닥이면 의자를 밟고, 다른 데서는 곧장 날아온다
       document.body.classList.add('lamp');
       view.lamp.intensity = 6;
       sound.pop();
@@ -467,21 +530,17 @@ const actions = {
 
   async water() {
     await act('water', async ctx => {
-      await ctx.walkTo(...OPEN_SPOT);
-      await ctx.turnTo(FACE_CAMERA);
+      await standUp(ctx);
+      if (S.surface !== 'drawer') await ctx.turnTo(FACE_CAMERA, 9);
       const can = makeWateringCan();
       attach(can, crow.beakTip, [0, 0.04, 0.02], [0, 0, 0]);
       sound.pop();
       say('물뿌리개 준비 완료!', 1.6);
       fx.sparkles(...headStage(-0.3), 6, 80);
-      await ctx.wait(0.9);
-      // 서랍 위, 화분 오른쪽으로 날아가기
-      say('화분아 기다려~', 1.4);
-      await ctx.flyTo(2.45, 0.85, 2.2, { dur: 1.9, arc: 1.4, layer: 6 });
-      crow.set({ flap: 0, tiltX: 0, squash: 0.85 });
-      S.surface = 'drawer';
-      await ctx.wait(0.12);
-      crow.set({ squash: 1 });
+      await ctx.wait(0.7);
+      // 지금 자리에서 서랍 위, 화분 오른쪽으로 곧장
+      if (S.surface !== 'drawer') say('화분아 기다려~', 1.4);
+      await travel(ctx, ...DRAWER_SPOT, DRAWER_TOP, 'drawer');
       await ctx.turnTo(-1.15, 7);
       setStatus('화분에 물 주는 중');
       // 기울여 붓기
@@ -511,10 +570,7 @@ const actions = {
       crow.set({ blush: 0 });
       can.parent?.remove(can); props.delete(can);
       fx.sparkles(...headStage(-0.3), 5, 60);
-      await ctx.flyTo(...OPEN_SPOT, 0, { dur: 1.7, arc: 1.0, layer: 6 });
-      crow.set({ flap: 0, tiltX: 0 });
-      S.surface = 'floor';
-      await ctx.turnTo(FACE_CAMERA);
+      // 서랍 위에 그대로 머문다 (다음 행동은 여기서 바로 출발)
     }, { mood: 'water', status: '물뿌리개 가지러 가는 중' });
   },
 
@@ -524,14 +580,16 @@ const actions = {
       seenQuotes.add(q.index);
       if (seenQuotes.size > 18) seenQuotes.clear();
       hideQuote();
-      await ctx.walkTo(8.05, 3.75);
-      await ctx.turnTo(headingTo(-0.3, -1), 8);
-      say(pick(['어떤 책을 볼까?', '선반에 좋은 책이 있어', '오늘의 한 줄을 찾아 줄게!']), 1.8);
-      await ctx.wait(0.5);
-      // 선반 앞으로 날아오르기
-      const hx = 7.05, hz = 1.25;
+      await standUp(ctx);
+      if (S.surface !== 'desk' && S.surface !== 'air') {
+        await ctx.turnTo(headingTo(SHELF_HOVER[0] - S.x, SHELF_HOVER[1] - S.z), 8);
+        say(pick(['어떤 책을 볼까?', '선반에 좋은 책이 있어', '오늘의 한 줄을 찾아 줄게!']), 1.8);
+        await ctx.wait(0.4);
+      }
+      // 지금 자리에서 선반 앞으로 곧장 날아오르기
+      const [hx, hz] = SHELF_HOVER;
       const hy = world.heightFor(hx, hz, 700);
-      await ctx.flyTo(hx, hz, hy, { dur: 1.3, arc: 0.4, layer: 5 });
+      await flyDirect(ctx, hx, hz, hy);
       await ctx.turnTo(headingTo(-0.2, -1), 10);
       crow.set({ flap: 0.55, tiltX: 0.25 });
       setStatus('책을 고르는 중');
@@ -543,14 +601,13 @@ const actions = {
       sound.pop();
       crow.set({ tiltX: 0.1 });
       await ctx.wait(0.3);
-      // 책을 물고 바닥으로
-      const [bx, bz] = [8.4, 5.1];
-      await ctx.flyTo(bx, bz, 0, { dur: 1.3, arc: 0.5, layer: 6 });
-      crow.set({ flap: 0, tiltX: 0 });
+      // 책을 물고 바로 아래 책상에 내려앉아 읽기
+      await ctx.flyTo(...DESK_SPOT, DESK_TOP, { dur: 0.9, arc: 0.25 });
+      S.surface = 'desk';
       await ctx.turnTo(FACE_CAMERA + 0.25, 8);
       // 앞에 내려놓고 펼치기
       book.parent.remove(book);
-      attach(book, crow.root, [0, 0.03, 1.25], [0, 0, 0]);
+      attach(book, crow.root, [0, 0.03, 0.8], [0, 0, 0]);
       book.rotation.set(0, 0, 0);
       sound.flip();
       setStatus('문구를 고르는 중');
@@ -570,12 +627,12 @@ const actions = {
       bump('mood', 5); renderStats();
       await ctx.wait(0.4);
       crow.set({ beak: 0 });
-      // 다 읽은 책은 다시 꽂아 두기
+      // 다 읽은 책은 다시 꽂아 두고 책상으로
       await ctx.wait(3.2);
       await ctx.tween(0.5, k => book.userData.setOpen(1 - k));
       book.parent.remove(book);
       attach(book, crow.beakTip, [0, -0.33, 0.06], [Math.PI / 2, 0, 0]);
-      await ctx.flyTo(hx, hz, hy, { dur: 1.3, arc: 0.4, layer: 6 });
+      await flyDirect(ctx, hx, hz, hy);
       await ctx.turnTo(headingTo(-0.2, -1), 10);
       crow.set({ flap: 0.55, tiltX: 0.45 });
       await ctx.wait(0.35);
@@ -583,8 +640,8 @@ const actions = {
       sound.pop();
       crow.set({ tiltX: 0.1 });
       await ctx.wait(0.3);
-      await ctx.flyTo(8.05, 3.75, 0, { dur: 1.1, arc: 0.3, layer: 5 });
-      crow.set({ flap: 0, tiltX: 0 });
+      await ctx.flyTo(...DESK_SPOT, DESK_TOP, { dur: 0.9, arc: 0.25 });
+      S.surface = 'desk';
       await ctx.turnTo(FACE_CAMERA);
     }, { mood: 'book', status: '선반으로 가는 중' });
   },
@@ -628,8 +685,8 @@ const actions = {
       crow.set({ lookUp: 0, eye: 1 });
       { // 동전 바로 앞에서 멈춘다
         const d = Math.hypot(cx - S.x, cz - S.z) || 1;
-        const [gx, gz] = world.nearestWalkable(cx - (cx - S.x) / d * 0.85, cz - (cz - S.z) / d * 0.85);
-        await ctx.walkTo(gx, gz, 3.4);
+        const [gx, gz] = world.nearestWalkable(cx - (cx - S.x) / d * 0.85, cz - (cz - S.z) / d * 0.85, MAIN_COMP());
+        if (onFloor()) await ctx.walkTo(gx, gz, 3.4); else await travel(ctx, gx, gz);
         await ctx.turnTo(headingTo(cx - S.x, cz - S.z), 12);
       }
       // 근처에서 멈추고 줍기
@@ -741,7 +798,7 @@ async function idleBehaviour() {
     }
     if (wander && r < 0.55) {
       const [x, z] = visibleSpot(1.2);
-      await ctx.walkTo(x, z, rand(1.6, 2.6));
+      if (onFloor()) await ctx.walkTo(x, z, rand(1.6, 2.6)); else await travel(ctx, x, z);
       if (Math.random() < 0.6) await ctx.turnTo(FACE_CAMERA + rand(-0.5, 0.5), 5);
       return;
     }
@@ -846,7 +903,7 @@ viewport.addEventListener('pointerdown', e => {
     stage.insertBefore(rp, $('#fx'));
     setTimeout(() => rp.remove(), 800);
     act('goto', async ctx => {
-      await ctx.walkTo(nx, nz, 2.6);
+      if (onFloor()) await ctx.walkTo(nx, nz, 2.6); else await travel(ctx, nx, nz);
       if (Math.random() < 0.5) await ctx.turnTo(FACE_CAMERA, 6);
     }, { mood: 'idle', status: '그쪽으로 가는 중' });
   }
@@ -939,7 +996,7 @@ function frame(now) {
   crowCanvas.style.zIndex = z;
 
   // 그림자
-  const surf = S.surface === 'floor' ? world.surfaceAt(S.x, S.z, S.y) : (FURNITURE.find(f => f.id === S.surface)?.top ?? 0);
+  const surf = (S.surface === 'floor' || S.surface === 'air') ? world.surfaceAt(S.x, S.z, S.y) : (FURNITURE.find(f => f.id === S.surface)?.top ?? 0);
   const [sx, sy] = world.toStage(S.x, S.z, Math.min(surf, S.y));
   const lift = Math.max(0, S.y - surf);
   const ss = cu / 100 * 1.25 * (1 - Math.min(0.5, lift * 0.12)) * (crow.p.lie > 0.5 ? 0 : 1);

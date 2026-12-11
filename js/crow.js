@@ -268,7 +268,7 @@ export class Crow {
     const breath = Math.sin(this.time * (this.sleeping ? 1.3 : 2.4)) * (this.sleeping ? 0.025 : 0.014);
     const sq = p.squash + breath;
     this.squashG.scale.set(1 + (1 - sq) * 0.6, sq, 1 + (1 - sq) * 0.6);
-    this.squashG.position.y = bounce + p.hop - p.sit * 0.08;
+    this.squashG.position.y = bounce - p.sit * 0.08;
 
     // 기울기(뒤뚱 걸음 + 자세)
     this.tiltG.rotation.set(p.tiltX + p.lookUp, p.look, p.roll + Math.sin(wp) * 0.13 * w);
@@ -300,7 +300,7 @@ export class Crow {
     const q = new THREE.Quaternion().slerp(this.lieQ, p.lie);
     this.pose.quaternion.copy(q);
     const c = this.center.clone().applyQuaternion(q);
-    this.pose.position.copy(this.center).sub(c).add(new THREE.Vector3(0, -0.3 * p.lie, -0.15 * p.lie));
+    this.pose.position.copy(this.center).sub(c).add(new THREE.Vector3(0, -0.3 * p.lie + p.hop, -0.15 * p.lie)); // 깡충: 몸과 발이 함께 뜬다
 
     this.blanket.visible = p.blanket > 0.02;
     this.blanket.scale.set(1, 1, Math.max(0.01, p.blanket));

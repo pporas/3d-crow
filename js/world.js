@@ -23,6 +23,8 @@ export const FURNITURE = [
   { id: 'bed',    x0: 0.0, x1: 7.0, z0: 5.1, z1: 9.7, h: 1.9, top: 1.75 },
 ];
 
+const lerp = (a, b, t) => a + (b - a) * t;
+
 function inv3(m) {
   const [a, b, c] = m[0], [d, e, f] = m[1], [g, h, i] = m[2];
   const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
@@ -93,7 +95,7 @@ export class World {
     const e = 0.05;
     if (c.x >= f.x1 - e || c.z >= f.z1 - e) return true;
     const over = c.x > f.x0 && c.x < f.x1 && c.z > f.z0 && c.z < f.z1;
-    if (over && !f.wall && c.y >= (f.top ?? f.h) - 0.1 && !(f.id === 'chair')) return true;
+    if (over && !f.wall && c.y >= (f.id === 'chair' ? f.h : (f.top ?? f.h)) - 0.1) return true; // 의자는 등받이보다 높아야 앞
     if (f.id === 'shelf' && c.y < 3.0) return true; // 선반 아래쪽은 항상 앞
     return false;
   }
@@ -103,6 +105,43 @@ export class World {
     let idx = 0;
     FURNITURE.forEach((f, i) => { if (this.inFront(c, f)) idx = i + 1; });
     return idx;
+  }
+
+  // 이 높이에서 (x,z)에 발을 딛고 있는 가구 (윗면 위에 선 경우)
+  standingOn(x, z, y) {
+    return FURNITURE.find(f => f.top != null && Math.abs(y - f.top) < 0.25 &&
+      x >= f.x0 - 0.1 && x <= f.x1 + 0.1 && z >= f.z0 - 0.1 && z <= f.z1 + 0.1) || null;
+  }
+
+  // 공중 이동 경로의 높이 함수 (k: 수평 진행률 0..1, u: 시간 진행률 0..1).
+  // 지나가는 가구보다 항상 높게 날도록, 가구 앞에서 미리 고도를 올린다.
+  flightProfile(x0, z0, y0, x1, z1, y1, arc = 0.6) {
+    const N = 60, D = Math.hypot(x1 - x0, z1 - z0), M = 0.4, CLEAR = 0.3, CLIMB = 2.2;
+    const ign = new Set([this.standingOn(x0, z0, y0), this.standingOn(x1, z1, y1)].filter(Boolean));
+    const need = new Float32Array(N + 1);
+    for (let i = 0; i <= N; i++) {
+      const x = lerp(x0, x1, i / N), z = lerp(z0, z1, i / N);
+      let c = 0;
+      for (const f of FURNITURE) {
+        if (f.wall) continue;
+        if (x > f.x0 - M && x < f.x1 + M && z > f.z0 - M && z < f.z1 + M) c = Math.max(c, (ign.has(f) ? f.top : f.h) + CLEAR);
+      }
+      need[i] = c;
+    }
+    const env = new Float32Array(N + 1);
+    for (let i = 0; i <= N; i++) {
+      let e = 0;
+      for (let j = 0; j <= N; j++) e = Math.max(e, need[j] - CLIMB * D * Math.abs(i - j) / N);
+      env[i] = e;
+    }
+    const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+    return (k, u = k) => {
+      const base = lerp(y0, y1, k) + arc * Math.sin(Math.PI * k);
+      const fi = k * N, i = Math.min(N - 1, Math.floor(fi));
+      const e = lerp(env[i], env[i + 1], fi - i);
+      const ramp = Math.min(smooth(u / 0.22), smooth((1 - u) / 0.22));
+      return base + Math.max(0, e - base) * ramp;
+    };
   }
 
   // ── 길찾기 ───────────────────────────────────────────
