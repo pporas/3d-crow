@@ -1,21 +1,21 @@
-"""원본 이미지(image/)를 웹용 에셋(assets/)으로 변환한다. 원본은 건드리지 않는다.
-- set.png 구도에 맞춰 겹침 없이 배치하고, 서랍을 바닥에 단단히 밀착
-- 화분 옆 액자(사진) 제거 및 선반 하단 제거
-- 화이트 & 소프트 다크 고급 베이스에 따뜻한 월넛·샴페인 골드·세련된 틸 블루·생기 있는 보태니컬 그린 포인트를 조화롭게 배합
+"""원본 이미지(image/)를 웹용 에셋(assets/)으로 변환한다.
+- 방 배경(bg.webp)은 기존 빈 방(배경.png)을 고급 화이트&소프트 다크 톤으로 그레이딩
+- 가구 6종(bed, drawer, plant, desk, chair, shelf)은 새로 디자인된 절제된 고급 가구 시트(luxury_room.jpg)에서
+  정밀한 차분+기하 마스크로 깔끔하게 분리해 레이어별 투명 WebP로 추출
 
 실행: python3 -I tools/build_assets.py  (프로젝트 루트에서)
 """
 from collections import deque
 import json, os
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'image')
 OUT = os.path.join(ROOT, 'assets')
 os.makedirs(OUT, exist_ok=True)
 
-# 바닥 호모그래피: 월드 (x,z) ∈ [0,10]² → 원본 픽셀
+# 바닥 호모그래피: 월드 (x,z) ∈ [0,10]² → 원본 픽셀(2720×1530)
 B, L, R, F = (1360, 722), (632, 1018), (2082, 1012), (1352, 1350)
 N = 10
 def homography():
@@ -27,165 +27,32 @@ def homography():
     return H / H[2, 2]
 H = homography()
 
-def load(name):
-    return Image.open(os.path.join(SRC, name)).convert('RGBA')
-
-def bbox(im, limit=(0, 0, 2580, 1400)):
-    a = im.split()[3].crop(limit).point(lambda v: 255 if v > 8 else 0)
-    b = a.getbbox()
-    return (b[0]+limit[0], b[1]+limit[1], b[2]+limit[0], b[3]+limit[1])
-
-def largest_cc(mask):
-    ys, xs = np.where(mask)
-    if len(ys) == 0:
-        return mask
-    y0, y1, x0, x1 = int(ys.min()), int(ys.max())+1, int(xs.min()), int(xs.max())+1
-    vis = np.zeros(mask.shape, dtype=np.uint8)
-    best = []
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            if mask[y, x] and not vis[y, x]:
-                q = deque([(y, x)])
-                vis[y, x] = 1
-                pts = [(y, x)]
-                while q:
-                    cy, cx = q.popleft()
-                    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                        ny, nx = cy+dy, cx+dx
-                        if y0 <= ny < y1 and x0 <= nx < x1 and mask[ny, nx] and not vis[ny, nx]:
-                            vis[ny, nx] = 1
-                            q.append((ny, nx))
-                            pts.append((ny, nx))
-                if len(pts) > len(best):
-                    best = pts
-    out = np.zeros_like(mask)
-    for y, x in best:
-        out[y, x] = True
-    return out
+W, H_IM = 2720, 1530
 
 def rgb_to_lum(rgb):
     return 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
 
-def grade_lively_luxury_furniture(im, mode='default'):
-    """화이트 & 소프트 차콜 고급 베이스에 생기 있는 포인트 색상을 조화롭게 입힌다."""
-    arr = np.array(im).astype(np.float32)
-    rgb = arr[..., :3]
-    a = arr[..., 3]
-    lum = rgb_to_lum(rgb)
-    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    sat = (np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) / (np.maximum(np.maximum(r, g), b) + 1e-5)
-    neutral = np.stack([lum * 0.99, lum * 1.00, lum * 1.02], axis=-1)
-
-    if mode == 'bed':
-        # 프레임: 입체감 살아있는 소프트 차콜-슬레이트, 매트리스/베개: 크리미 화이트, 이불: 고급 세이지-틸 블루!
-        is_white = (lum > 145) & (sat < 0.22)
-        is_teal = (b > r + 15) & (g > r + 8) & (lum > 40) & (lum < 155)
-        dark_val = np.clip((lum - 4.0) * 1.05 + 28.0, 28, 108)
-        out = np.stack([dark_val * 0.97, dark_val * 0.99, dark_val * 1.05], axis=-1)
-        # 이불: 생기 있고 세련된 딥 세이지-틸 (채도와 명도를 고급스럽게 균형)
-        bl_l = np.clip(lum * 1.05 + 16.0, 56, 155)
-        teal_col = np.stack([bl_l * 0.52, bl_l * 0.88, bl_l * 0.96], axis=-1)
-        out = np.where(is_teal[..., None], teal_col, out)
-        # 매트리스·베개·이불 트리밍: 따뜻한 호텔 화이트
-        white_l = np.clip((lum - 135.0) * 1.08 + 154.0, 150, 252)
-        white_col = np.stack([white_l * 1.005, white_l * 1.00, white_l * 0.992], axis=-1)
-        out = np.where(is_white[..., None], white_col, out)
-
-    elif mode == 'drawer':
-        # 침대 프레임과 통일된 소프트 차콜-슬레이트 (너무 까맣지 않게 입체감 살림)
-        dark_val = np.clip((lum - 4.0) * 1.08 + 28.0, 28, 118)
-        out = np.stack([dark_val * 0.97, dark_val * 0.99, dark_val * 1.05], axis=-1)
-
-    elif mode == 'plant':
-        # 화분: 크리미 매트 화이트, 잎: 싱그럽고 생기 넘치는 보태니컬 그린!
-        is_leaf = (g > r + 5) & (g > b + 8)
-        white_l = np.clip(lum * 1.05 + 8.0, 50, 253)
-        out = np.stack([white_l * 1.005, white_l * 1.00, white_l * 0.99], axis=-1)
-        leaf_col = rgb.copy()
-        leaf_col[..., 0] = np.clip(rgb[..., 0] * 0.96 + 6.0, 0, 255)
-        leaf_col[..., 1] = np.clip(rgb[..., 1] * 1.08 + 10.0, 0, 255)
-        leaf_col[..., 2] = np.clip(rgb[..., 2] * 0.95 + 4.0, 0, 255)
-        out = np.where(is_leaf[..., None], leaf_col, out)
-
-    elif mode == 'desk':
-        # 책상: 세련된 소프트 에보니-차콜, 스탠드/손잡이: 따뜻한 샴페인 골드, 전구: 포근한 웜 아이보리!
-        is_lamp_glow = (lum > 182)
-        is_gold = (r > b + 20) & (g > b + 10) & (lum > 78) & (~is_lamp_glow)
-        wood_l = np.clip((lum - 6.0) * 0.96 + 26.0, 26, 118)
-        # 아주 은은한 웜 차콜 톤
-        out = np.stack([wood_l * 1.01, wood_l * 0.995, wood_l * 1.01], axis=-1)
-        # 따뜻한 브러시드 샴페인 골드 (고급 생기의 핵심 포인트!)
-        champagne = np.stack([np.clip(lum * 1.20 + 10, 0, 250), np.clip(lum * 1.06 + 4, 0, 238), np.clip(lum * 0.74, 0, 200)], axis=-1)
-        out = np.where(is_gold[..., None], champagne, out)
-        # 전구: 포근한 허니-아이보리 화이트
-        glow = np.stack([np.clip(lum * 1.03 + 10, 0, 255), np.clip(lum * 1.01 + 6, 0, 255), np.clip(lum * 0.93, 0, 248)], axis=-1)
-        out = np.where(is_lamp_glow[..., None], glow, out)
-
-    elif mode == 'chair':
-        # 등받이·좌판: 크리미 화이트, 다리: 침대/서랍과 통일된 소프트 차콜
-        is_dark = lum < 115
-        white_l = np.clip(lum * 1.05 + 8.0, 110, 253)
-        white_col = np.stack([white_l * 1.005, white_l * 1.00, white_l * 0.992], axis=-1)
-        dark_l = np.clip(lum * 0.98 + 24.0, 26, 102)
-        dark_col = np.stack([dark_l * 0.97, dark_l * 0.99, dark_l * 1.05], axis=-1)
-        out = np.where(is_dark[..., None], dark_col, white_col)
-
-    elif mode == 'shelf':
-        # 선반 보드: 소프트 차콜-에보니, 책: 크리미 화이트 + 세이지 틸 + 소프트 슬레이트 + 샴페인 골드 띠!
-        is_gold = (r > b + 26) & (g > b + 14) & (lum > 85)
-        is_white = (lum > 142) & (sat < 0.20)
-        is_wood = (r > b + 10) & (lum < 125) & (~is_gold)
-        is_teal = (b > r + 10) & (g > r + 6) & (~is_white)
-        base_l = np.clip(lum * 1.02 + 24.0, 28, 122)
-        out = np.stack([base_l * 0.97, base_l * 0.99, base_l * 1.05], axis=-1)
-        # 틸 색 책: 침대 이불과 호응하는 세련된 세이지-틸
-        tl_l = np.clip(lum * 1.12 + 18.0, 62, 168)
-        teal_col = np.stack([tl_l * 0.56, tl_l * 0.90, tl_l * 0.98], axis=-1)
-        out = np.where(is_teal[..., None], teal_col, out)
-        # 선반 보드: 책상과 통일된 소프트 차콜
-        board_l = np.clip(lum * 0.86 + 24.0, 28, 108)
-        board_col = np.stack([board_l * 1.01, board_l * 0.995, board_l * 1.01], axis=-1)
-        out = np.where(is_wood[..., None], board_col, out)
-        # 흰 책: 크리미 아이보리
-        white_l = np.clip(lum * 1.05 + 8.0, 150, 252)
-        white_col = np.stack([white_l * 1.005, white_l * 1.00, white_l * 0.992], axis=-1)
-        out = np.where(is_white[..., None], white_col, out)
-        # 책등 금장: 따뜻한 샴페인 골드
-        champ = np.stack([np.clip(lum * 1.22 + 10, 0, 250), np.clip(lum * 1.06 + 4, 0, 238), np.clip(lum * 0.70, 0, 195)], axis=-1)
-        out = np.where(is_gold[..., None], champ, out)
-    else:
-        out = neutral
-
-    res = np.concatenate([np.clip(out, 0, 255), a[..., None]], axis=-1)
-    return Image.fromarray(res.astype(np.uint8))
-
 def grade_lively_luxury_bg(im):
-    """어둡지 않고 포근한 고급 화이트&차콜 방: 밝은 차콜 벽, 따뜻한 스모크드 월넛 마루, 샴페인 전구, 은은한 황혼 창문."""
+    """방 배경을 고급 화이트&소프트 차콜 + 따뜻한 스모크드 월넛 마루 톤으로 맞춘다."""
     arr = np.array(im.convert('RGB')).astype(np.float32)
     r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
     lum = rgb_to_lum(arr)
     sat = (np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) / (np.maximum(np.maximum(r, g), b) + 1e-5)
 
-    # 1. 벽면: 너무 어둡지 않은 세련된 웜-그라파이트 차콜 (빛 번짐 살려서 부드럽고 밝게!)
     wall_l = np.clip(lum * 1.18 + 14.0, 16, 235)
     base = np.stack([wall_l * 0.99, wall_l * 1.00, wall_l * 1.04], axis=-1)
 
-    # 2. 바닥 마루 & 창틀: 지나치게 주황빛이 아닌 고급 웜 스모크드 월넛 우드 (채도 58%, 명도 여유롭게!)
     wood_neutral = np.stack([lum * 1.02, lum * 0.98, lum * 0.95], axis=-1)
     wood_col = np.clip((arr * 0.56 + wood_neutral * 0.44) * 0.92 + 12.0, 22, 195)
 
-    # 3. 몰딩/걸레받이/벽 트림: 선명한 크리미 화이트
     trim_l = np.clip((lum - 135.0) * 1.08 + 158.0, 152, 253)
     trim_col = np.stack([trim_l * 1.005, trim_l * 1.00, trim_l * 0.992], axis=-1)
 
-    # 4. 전구: 따뜻하게 빛나는 샴페인-허니 진주빛
     bulb_col = np.stack([np.clip(lum * 1.04 + 10, 0, 255), np.clip(lum * 1.01 + 6, 0, 255), np.clip(lum * 0.91, 0, 245)], axis=-1)
 
-    # 5. 바깥 배경: 묵직하지만 답답하지 않은 딥 미드나잇 슬레이트
     outer_l = np.clip(lum * 0.95 + 6.0, 14, 42)
     outer_col = np.stack([outer_l * 0.93, outer_l * 0.98, outer_l * 1.12], axis=-1)
 
-    # 부드러운 마스크 블렌딩
     w_wood = np.clip((r - b - 12.0) / 18.0, 0, 1) * np.clip((200.0 - lum) / 25.0, 0, 1) * np.clip((lum - 20.0) / 16.0, 0, 1)
     w_trim = np.clip((lum - 138.0) / 22.0, 0, 1) * np.clip((0.24 - sat) / 0.10, 0, 1)
     w_bulb = np.clip((lum - 194.0) / 18.0, 0, 1)
@@ -195,25 +62,100 @@ def grade_lively_luxury_bg(im):
     out = out * (1 - w_trim[..., None]) + trim_col * w_trim[..., None]
     out = out * (1 - w_outer[..., None]) + outer_col * w_outer[..., None]
     out = out * (1 - w_bulb[..., None]) + bulb_col * w_bulb[..., None]
-
-    # 우측 하단 워터마크 깔끔히 제거
     out[1385:1460, 2550:2645] = out[1385, 2550]
-
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
+def poly_mask(pts, shape=(H_IM, W)):
+    m = Image.new('L', (shape[1], shape[0]), 0)
+    ImageDraw.Draw(m).polygon(pts, fill=255)
+    return np.array(m) > 127
+
+def fill_holes(mask):
+    """바깥 테두리에서 flood-fill해 닫힌 내부 구멍을 모두 채운다."""
+    ys, xs = np.where(mask)
+    if len(ys) == 0:
+        return mask
+    y0, y1 = max(0, int(ys.min()) - 2), min(mask.shape[0], int(ys.max()) + 3)
+    x0, x1 = max(0, int(xs.min()) - 2), min(mask.shape[1], int(xs.max()) + 3)
+    sub = mask[y0:y1, x0:x1]
+    h, w = sub.shape
+    outside = np.zeros((h, w), dtype=bool)
+    q = deque()
+    for x in range(w):
+        if not sub[0, x]: outside[0, x] = True; q.append((0, x))
+        if not sub[h-1, x]: outside[h-1, x] = True; q.append((h-1, x))
+    for y in range(h):
+        if not sub[y, 0]: outside[y, 0] = True; q.append((y, 0))
+        if not sub[y, w-1]: outside[y, w-1] = True; q.append((y, w-1))
+    while q:
+        cy, cx = q.popleft()
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            ny, nx = cy + dy, cx + dx
+            if 0 <= ny < h and 0 <= nx < w and not outside[ny, nx] and not sub[ny, nx]:
+                outside[ny, nx] = True
+                q.append((ny, nx))
+    out = mask.copy()
+    out[y0:y1, x0:x1] = ~outside
+    return out
+
+def morph_close(mask, k=5):
+    im = Image.fromarray((mask * 255).astype(np.uint8))
+    im = im.filter(ImageFilter.MaxFilter(k)).filter(ImageFilter.MinFilter(k))
+    return np.array(im) > 127
+
+def morph_open(mask, k=3):
+    im = Image.fromarray((mask * 255).astype(np.uint8))
+    im = im.filter(ImageFilter.MinFilter(k)).filter(ImageFilter.MaxFilter(k))
+    return np.array(im) > 127
+
+def largest_cc(mask, min_area=0):
+    ys, xs = np.where(mask)
+    if len(ys) == 0:
+        return mask
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    vis = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+    sub = mask[y0:y1, x0:x1]
+    h, w = sub.shape
+    comps = []
+    for y in range(h):
+        for x in range(w):
+            if sub[y, x] and not vis[y, x]:
+                q = deque([(y, x)])
+                vis[y, x] = 1
+                pts = [(y, x)]
+                while q:
+                    cy, cx = q.popleft()
+                    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        ny, nx = cy + dy, cx + dx
+                        if 0 <= ny < h and 0 <= nx < w and sub[ny, nx] and not vis[ny, nx]:
+                            vis[ny, nx] = 1
+                            q.append((ny, nx))
+                            pts.append((ny, nx))
+                comps.append(pts)
+    out = np.zeros_like(mask)
+    if min_area > 0:
+        for pts in comps:
+            if len(pts) >= min_area:
+                for y, x in pts:
+                    out[y + y0, x + x0] = True
+    elif comps:
+        best = max(comps, key=len)
+        for y, x in best:
+            out[y + y0, x + x0] = True
+    return out
+
 def add_floor_shadow(crop_im, pad_bottom=14, strength=0.38):
-    """가구 다리 바로 아래에 은은한 바닥 밀착 그림자(AO)를 더해 공중 부양 느낌을 없앤다."""
     w, h = crop_im.size
     out = Image.new('RGBA', (w, h + pad_bottom), (0, 0, 0, 0))
-    arr = np.array(crop_im)
-    a = arr[..., 3]
+    a = np.array(crop_im)[..., 3]
     sh = np.zeros((h + pad_bottom, w), dtype=np.float32)
     for x in range(w):
         ys = np.where(a[:, x] > 40)[0]
         if len(ys) == 0:
             continue
         yb = int(ys.max())
-        if yb >= h * 0.62:
+        if yb >= h * 0.55:
             for dy in range(-2, 10):
                 yy = yb + dy
                 if 0 <= yy < h + pad_bottom:
@@ -226,135 +168,163 @@ def add_floor_shadow(crop_im, pad_bottom=14, strength=0.38):
     out.alpha_composite(crop_im, (0, 0))
     return out
 
-layout = {'size': [2720, 1530], 'H': H.tolist(), 'layers': {}}
+layout = {'size': [W, H_IM], 'H': H.tolist(), 'layers': {}}
 
 def save(im, name, q=88):
     name = name if name.endswith('.webp') else name + '.webp'
     im.save(os.path.join(OUT, name), 'WEBP', quality=q, method=6)
 
-def save_placed(crop_im, name, scale, x, y, shadow=False):
-    nw, nh = round(crop_im.width * scale), round(crop_im.height * scale)
-    im = crop_im.resize((nw, nh), Image.LANCZOS) if abs(scale - 1.0) > 1e-4 else crop_im
+def save_layer(rgb_arr, alpha_mask, name, feather=0.9, shadow=False):
+    ys, xs = np.where(alpha_mask > 0.05)
+    x0, x1 = max(0, int(xs.min()) - 2), min(W, int(xs.max()) + 3)
+    y0, y1 = max(0, int(ys.min()) - 2), min(H_IM, int(ys.max()) + 3)
+    sub_rgb = rgb_arr[y0:y1, x0:x1].astype(np.uint8)
+    sub_a = (np.clip(alpha_mask[y0:y1, x0:x1], 0, 1) * 255).astype(np.uint8)
+    a_im = Image.fromarray(sub_a)
+    if feather > 0:
+        a_im = a_im.filter(ImageFilter.GaussianBlur(feather))
+    im = Image.fromarray(sub_rgb, 'RGB').convert('RGBA')
+    im.putalpha(a_im)
     if shadow:
-        im = add_floor_shadow(im, pad_bottom=14, strength=0.40)
-    save(im, name)
-    layout['layers'][name] = {'x': round(x), 'y': round(y), 'w': im.width, 'h': im.height}
-    return im
+        im = add_floor_shadow(im, pad_bottom=14, strength=0.36)
+    save(im, name, q=90)
+    layout['layers'][name] = {'x': x0, 'y': y0, 'w': im.width, 'h': im.height}
+    return x0, y0, im.width, im.height
 
-# 배경: 생기 있고 따뜻한 화이트 & 소프트 다크 럭셔리 톤
-save(grade_lively_luxury_bg(load('배경.png')), 'bg.webp', 88)
+# ── 1. 방 배경(bg.webp) & 레퍼런스 럭셔리 룸 로드 ──
+bg_raw = Image.open(os.path.join(SRC, '배경.png')).convert('RGBA')
+bg_im = grade_lively_luxury_bg(bg_raw)
+save(bg_im, 'bg.webp', 88)
 
-# ── 1. 선반: 위쪽 벽 선반만 깔끔히 분리 ──
-sh = load('선반.png')
-sa = np.array(sh).astype(np.float32)
-H_im, W_im = sa.shape[:2]
-yy, xx = np.mgrid[0:H_im, 0:W_im]
-cut_left = 488.0 + (582.0 - 488.0) * (xx - 1610.0) / (1872.0 - 1610.0)
-cut_right = 582.0 + (545.0 - 582.0) * (xx - 1872.0) / (1980.0 - 1872.0)
-cut_y = np.where(xx <= 1872, cut_left, cut_right)
-sr, sg, sb_c, sa_c = sa[..., 0], sa[..., 1], sa[..., 2], sa[..., 3]
-near_seam = (yy > cut_y - 26) & (yy <= cut_y + 8)
-is_wood = (sr > sb_c + 8) & (sr < 140)
-keep_upper = ((yy <= cut_y - 26) | (near_seam & is_wood)) & (sa_c > 12) & (xx < 2580) & (yy < 1400)
-keep_upper = largest_cc(keep_upper)
-km = Image.fromarray((keep_upper * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.5))
-sa[..., 3] = sa[..., 3] * (np.array(km) / 255.0)
-shelf_im = Image.fromarray(sa.clip(0, 255).astype(np.uint8))
-sh_b = bbox(shelf_im)
-shelf_crop = grade_lively_luxury_furniture(shelf_im.crop(sh_b), 'shelf')
+ref_im = Image.open(os.path.join(SRC, 'luxury_room.jpg')).convert('RGB').resize((W, H_IM), Image.LANCZOS)
+bg_arr = np.array(bg_im, dtype=np.float32)
+ref_arr = np.array(ref_im, dtype=np.float32)
 
-# ── 2. 서랍 + 화분 분리 + 화분 옆 액자(사진) 완전 제거 ──
-drawer = load('서랍.png')
-arr = np.array(drawer).astype(np.int32)
-r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
-lum = 0.3*r + 0.59*g + 0.11*b
-navy = (b > r + 8) & (lum < 85)
+# 픽셀 차분(색 변화량)
+diff_max = np.max(np.abs(ref_arr - bg_arr), axis=2)
+diff_mean = np.mean(np.abs(ref_arr - bg_arr), axis=2)
+ref_lum = rgb_to_lum(ref_arr)
+ref_r, ref_g, ref_b = ref_arr[..., 0], ref_arr[..., 1], ref_arr[..., 2]
+yy, xx = np.mgrid[0:H_IM, 0:W]
 
-back_left = 591.0 + (528.0 - 591.0) * (xx - 1235.0) / (1394.0 - 1235.0)
-back_right = 528.0 + (615.0 - 528.0) * (xx - 1394.0) / (1576.0 - 1394.0)
-backline = np.maximum(back_left, back_right) + 5.0 * np.exp(-np.abs(back_left - back_right) / 8.0)
+# ── 2. 선반 (shelf): 오른쪽 벽 상단 플로팅 선반 + 책 + 세라믹 화병 (벽 그림자 제외!) ──
+shelf_roi = poly_mask([(1702, 475), (1702, 378), (1758, 362), (1850, 392), (1945, 495), (2005, 495), (2045, 555), (2045, 588), (1972, 608), (1662, 504)])
+shelf_board = poly_mask([(1664, 480), (1704, 464), (2039, 558), (2039, 579), (1972, 603), (1664, 501)])
+shelf_books = shelf_roi & ((ref_lum > 88) | ((ref_b > ref_r + 3) & (ref_lum > 68)))
+shelf_dark_book = poly_mask([(1814, 506), (1894, 530), (1936, 514), (1936, 526), (1894, 548), (1814, 522)])
+shelf_mask = largest_cc(fill_holes(morph_close(shelf_board | shelf_books | shelf_dark_book, 3)))
+save_layer(ref_arr, shelf_mask.astype(np.float32), 'shelf', feather=0.7)
 
-ox, oy = 1200, 380
-plant_reg = (xx >= ox+28) & (xx <= ox+208) & (yy >= oy+15) & (yy <= oy+238)
-plant_mask = plant_reg & (a > 0) & ~navy
-pm = Image.fromarray((plant_mask*255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
-pm = np.array(pm).astype(np.float32) / 255.0
-plant = arr.copy().astype(np.float32)
-plant[..., 3] = plant[..., 3] * pm
-plant_im = Image.fromarray(plant.clip(0, 255).astype(np.uint8))
-pl_b = bbox(plant_im)
-plant_crop = grade_lively_luxury_furniture(plant_im.crop(pl_b), 'plant')
+# ── 3. 화분 (plant) & 서랍 (drawer): 안쪽 코너 플루티드 2단 서랍 + 크림 세라믹 화분 ──
+# 화분: 정확한 원통형 립 크림 세라믹 화분 + 싱그러운 초록 잎
+pot_dx = (xx - 1158.0) / 41.0
+pot_bot = 664.0 + 13.0 * np.sqrt(np.clip(1.0 - pot_dx * pot_dx, 0.0, 1.0))
+pot_body = (xx >= 1117) & (xx <= 1199) & (yy >= 596) & (yy <= pot_bot)
+leaves_roi = (xx >= 1085) & (xx <= 1242) & (yy >= 492) & (yy <= 616)
+is_leaf = leaves_roi & (
+    ((ref_g > ref_r + 4) & (ref_g > ref_b + 6)) |
+    ((diff_max > 26) & (ref_g >= ref_r) & (ref_g > ref_b + 3) & (ref_lum < 185))
+)
+plant_mask = largest_cc(fill_holes(morph_close(pot_body | is_leaf, 3)))
+save_layer(ref_arr, plant_mask.astype(np.float32), 'plant', feather=0.6)
 
-front_left = 606.0 + (684.0 - 606.0) * (xx - 1245.0) / (1440.0 - 1245.0)
-front_right = 684.0 + (632.0 - 684.0) * (xx - 1440.0) / (1568.0 - 1440.0)
-frontline = np.minimum(front_left, front_right)
+# 서랍 본체: 정확한 직선 육각 외곽 + 슬림 다리 (침대에 살짝 가리는 하단 왼쪽 모서리까지 깔끔히 구성)
+drawer_body = poly_mask([
+    (1053, 650), (1222, 592), (1349, 646),
+    (1349, 774), (1182, 845), (1053, 784)
+])
+drawer_leg_r = poly_mask([(1301, 786), (1323, 778), (1327, 836), (1315, 839)])
+drawer_leg_m = poly_mask([(1172, 838), (1192, 832), (1193, 868), (1180, 868)])
+drawer_mask = drawer_body | drawer_leg_r | drawer_leg_m
 
-frame_box = (xx >= 1400) & (xx <= 1556) & (yy >= 445) & (yy <= 652)
-top_clean = (xx >= 1255) & (xx <= 1562) & (yy >= backline + 6) & (yy <= frontline - 6) & (pm < 0.02) & (~frame_box) & navy & (a > 240)
-ty, tx = np.where(top_clean)
+# 서랍 상판에서 화분 영역을 매끄러운 플랫 차콜 상판 그라데이션으로 인페인팅
+drawer_rgb = ref_arr.copy()
+top_poly = poly_mask([(1062, 650), (1222, 596), (1339, 646), (1181, 702)])
+# 화분·그림자 제외 깨끗한 오른쪽 상판 픽셀로 선형 평면 피팅
+pot_and_shadow = (xx >= 1102) & (xx <= 1216) & (yy >= 590) & (yy <= 690)
+clean_top = top_poly & (~pot_and_shadow)
+ty, tx = np.where(clean_top)
 X_mat = np.column_stack([tx, ty, np.ones_like(tx)])
-coefs = [np.linalg.lstsq(X_mat, arr[ty, tx, ch].astype(np.float32), rcond=None)[0] for ch in range(3)]
-
-d = arr.copy().astype(np.float32)
-top_replace = (yy >= backline - 1.5) & (yy <= frontline - 2) & ((pm > 0.03) | frame_box) & (xx >= 1252) & (xx <= 1564)
-tr_blur = np.array(Image.fromarray((top_replace * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.5))).astype(np.float32) / 255.0
-
-for y in range(400, 690):
-    for x in range(1225, 1595):
-        bl = backline[y, x]
-        if y < bl - 1.5:
-            d[y, x, 3] = 0.0
-            continue
-        m = tr_blur[y, x]
-        if m > 0.01 and 1248 <= x <= 1566:
+coefs = [np.linalg.lstsq(X_mat, ref_arr[ty, tx, ch], rcond=None)[0] for ch in range(3)]
+fill_zone = top_poly & pot_and_shadow
+fz_blur = np.array(Image.fromarray((fill_zone * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.5))).astype(np.float32) / 255.0
+for y in range(592, 705):
+    for x in range(1098, 1222):
+        m = fz_blur[y, x]
+        if m > 0.01 and top_poly[y, x]:
             pred = np.array([coefs[c][0]*x + coefs[c][1]*y + coefs[c][2] for c in range(3)], np.float32)
-            edge_shade = min(1.0, max(0.84, 0.84 + 0.16 * (y - bl) / 8.0))
-            pred *= edge_shade
-            d[y, x, :3] = pred * m + d[y, x, :3] * (1 - m)
-            if y < bl + 2.0:
-                d[y, x, 3] = 255.0 * min(1.0, max(0.0, (y - (bl - 1.5)) / 3.0))
-            else:
-                d[y, x, 3] = max(d[y, x, 3], 255.0 * m)
+            drawer_rgb[y, x] = pred * m + drawer_rgb[y, x] * (1 - m)
+save_layer(drawer_rgb, drawer_mask.astype(np.float32), 'drawer', feather=0.8, shadow=True)
 
-d_clean_mask = largest_cc((d[..., 3] > 20) & (xx < 2580) & (yy < 1400))
-d[..., 3] = np.where(d_clean_mask, d[..., 3], 0.0)
-drawer_im = Image.fromarray(d.clip(0, 255).astype(np.uint8))
-dr_b = bbox(drawer_im)
-drawer_crop = grade_lively_luxury_furniture(drawer_im.crop(dr_b), 'drawer')
+# ── 4. 침대 (bed): 채널 스티치 차콜 헤드보드 + 크림 린넨 이불 + 세이지 틸 블랭킷 ──
+bed_head = poly_mask([
+    (676, 697), (989, 577), (1012, 588), (1012, 765),
+    (718, 995), (696, 1002), (684, 960), (676, 706)
+])
+# 침대 본체(매트리스·베개·이불·프레임·다리) ROI (서랍 x>=1055 위쪽 제외)
+bed_roi = poly_mask([
+    (672, 695), (992, 574), (1018, 588), (1022, 745),
+    (1120, 788), (1205, 812), (1440, 938), (1502, 1048),
+    (1485, 1098), (1450, 1110), (1446, 1142), (1425, 1142),
+    (1176, 1225), (1145, 1222), (715, 1005), (672, 985)
+])
+# 침대 본체(매트리스·베개·이불·프레임·다리) — 갈색 바닥 그림자 제외!
+is_wood_floor = (ref_r > ref_b + 14) & (ref_lum < 145)
+bed_fg = bed_roi & (~is_wood_floor) & (
+    (diff_max > 20) |
+    (ref_lum > 112) |
+    ((ref_b > ref_r - 2) & (ref_lum < 90) & (yy > 900) & (yy < 1185))
+)
+bed_frame_low = poly_mask([
+    (692, 932), (1152, 1188), (1454, 1044), (1454, 1080),
+    (1165, 1210), (692, 976)
+])
+bed_leg_l = poly_mask([(698, 972), (717, 982), (715, 1018), (700, 1016)])
+bed_leg_f = poly_mask([(1156, 1185), (1176, 1185), (1174, 1226), (1158, 1226)])
+bed_leg_r = poly_mask([(1424, 1084), (1446, 1074), (1445, 1136), (1428, 1136)])
+bed_mask = largest_cc(fill_holes(morph_close(bed_head | bed_fg | bed_frame_low | bed_leg_l | bed_leg_f | bed_leg_r, 3)))
+bed_mask &= ~poly_mask([(1022, 580), (1360, 580), (1360, 770), (1150, 795), (1022, 745)])
+save_layer(ref_arr, bed_mask.astype(np.float32), 'bed', feather=0.7, shadow=True)
 
-# ── 3. set.png 레이아웃 기준 배치 (서랍 바닥 밀착 + 가구 간 겹침 없음!) ──
-DR_SCALE, DR_X, DR_Y = 0.86, 1226, 550
-save_placed(drawer_crop, 'drawer', DR_SCALE, DR_X, DR_Y, shadow=True)
-PL_X = DR_X + round((pl_b[0] - dr_b[0]) * DR_SCALE)
-PL_Y = DR_Y + round((pl_b[1] - dr_b[1]) * DR_SCALE)
-save_placed(plant_crop, 'plant', DR_SCALE, PL_X, PL_Y)
+# ── 5. 의자 (chair): 곡선 크림 부클레 등받이·방석 + 4개 슬림 다크 다리 ──
+# 등받이(흰 걸레받이 앞쪽 겹침 영역까지 빈틈없이 포함!) + 타원형 방석
+chair_back = poly_mask([
+    (1574, 785), (1584, 765), (1608, 760), (1628, 770),
+    (1646, 796), (1702, 818), (1754, 834), (1766, 854),
+    (1758, 882), (1715, 898), (1648, 892), (1600, 868), (1576, 828)
+])
+chair_seat = ((((xx - 1698.0) / 108.0) ** 2 + ((yy - 902.0) / 48.0) ** 2) <= 1.0) & (ref_lum > 102)
+chair_leg_fl = poly_mask([(1591, 862), (1607, 870), (1574, 1037), (1564, 1035)])
+chair_leg_fc = poly_mask([(1675, 886), (1689, 886), (1681, 1086), (1669, 1086)])
+chair_leg_fr = poly_mask([(1783, 912), (1796, 908), (1804, 1037), (1793, 1039)])
+chair_leg_bl = poly_mask([(1685, 930), (1699, 930), (1700, 991), (1689, 991)])
+chair_brace  = poly_mask([(1596, 894), (1636, 926), (1600, 940), (1592, 910)])
+chair_mask = largest_cc(fill_holes(morph_close(chair_back | chair_seat | chair_leg_fl | chair_leg_fc | chair_leg_fr | chair_leg_bl | chair_brace, 3)))
+save_layer(ref_arr, chair_mask.astype(np.float32), 'chair', feather=0.6, shadow=True)
 
-bed_raw = load('침대.png')
-bed_crop = grade_lively_luxury_furniture(bed_raw.crop(bbox(bed_raw)), 'bed')
-save_placed(bed_crop, 'bed', 0.90, 682, 586, shadow=True)
+# ── 6. 책상 (desk): 슬림 차콜 원목 데스크 + 황동 손잡이 + 매트 + 노트 + 글로우 돔 스탠드 ──
+desk_top_apron = poly_mask([
+    (1545, 692), (1691, 636), (2051, 772), (2051, 808),
+    (1904, 878), (1545, 738)
+])
+desk_leg_bl = poly_mask([(1571, 745), (1590, 754), (1564, 924), (1553, 922)])
+desk_leg_fr = poly_mask([(1898, 870), (1916, 866), (1911, 1071), (1900, 1071)])
+desk_leg_br = poly_mask([(2006, 822), (2022, 814), (2034, 1005), (2024, 1007)])
+# 스탠드 돔 + 브라스 기둥 + 원형 받침 (벽 빛 번짐 없이 돔 전체 깔끔 포함!)
+lamp_dome = (((xx - 1966.0) / 45.0) ** 2 + ((yy - 684.0) / 43.0) ** 2 <= 1.0) & (yy <= 718)
+lamp_stem = (xx >= 1960) & (xx <= 1972) & (yy >= 710) & (yy <= 774)
+lamp_base = (((xx - 1966.0) / 34.0) ** 2 + ((yy - 771.0) / 15.0) ** 2 <= 1.0)
+desk_mask = largest_cc(fill_holes(morph_close(desk_top_apron | desk_leg_bl | desk_leg_fr | desk_leg_br | lamp_dome | lamp_stem | lamp_base, 3)))
+desk_mask &= ~chair_mask
+save_layer(ref_arr, desk_mask.astype(np.float32), 'desk', feather=0.6, shadow=True)
 
-desk_raw = load('책상.png')
-desk_b = bbox(desk_raw)
-desk_crop = grade_lively_luxury_furniture(desk_raw.crop(desk_b), 'desk')
-DK_SCALE, DK_X, DK_Y = 0.92, 1554, 638
-save_placed(desk_crop, 'desk', DK_SCALE, DK_X, DK_Y, shadow=True)
-
-save_placed(shelf_crop, 'shelf', 0.93, 1642, 326)
-
-chair_raw = load('의자.png')
-chair_crop = grade_lively_luxury_furniture(chair_raw.crop(bbox(chair_raw)), 'chair')
-save_placed(chair_crop, 'chair', 0.275, 1502, 792, shadow=True)
-
-lamp_x = round(DK_X + (1836 - desk_b[0]) * DK_SCALE)
-lamp_y = round(DK_Y + (664 - desk_b[1]) * DK_SCALE)
-plant_top_x = round(PL_X + layout['layers']['plant']['w'] * 0.52)
-plant_top_y = round(PL_Y + layout['layers']['plant']['h'] * 0.62)
+# ── 7. 앵커 좌표(조명·화분 물주기) & ID 카드 ──
 layout['anchors'] = {
-    'lamp': [lamp_x, lamp_y],
-    'plantTop': [plant_top_x, plant_top_y],
+    'lamp': [1967, 678],
+    'plantTop': [1158, 558],
 }
 
-card = load('까마귀 캐릭터 id 카드.png').convert('RGB')
+card = Image.open(os.path.join(SRC, '까마귀 캐릭터 id 카드.png')).convert('RGB')
 save(card, 'idcard_full.webp', 86)
 save(card.crop((136, 340, 750, 1414)), 'idcard.webp', 90)
 save(card.crop((250, 466, 636, 842)), 'portrait.webp', 90)

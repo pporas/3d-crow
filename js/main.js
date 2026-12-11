@@ -15,7 +15,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const headingTo = (dx, dz) => Math.atan2(dx, dz);
 const FACE_CAMERA = Math.PI / 4;
 
-const ASSET_VER = '4';
+const ASSET_VER = '5';
 const layoutRes = await fetch(`assets/layout.json?v=${ASSET_VER}`);
 if (!layoutRes.ok) throw new Error(`layout.json load failed (${layoutRes.status})`);
 const layout = await layoutRes.json();
@@ -314,8 +314,8 @@ async function travel(ctx, x, z, y = 0, surface = 'floor') {
     if (onFloor()) return ctx.walkTo(x, z);
     if (S.surface === 'bed' && Math.hypot(x - BED_FOOT[0], z - BED_FOOT[1]) < 3.5) {
       // 침대 발치 쪽이면 걸어 나와서 폴짝
-      await ctx.walkTo(5.5, clamp(S.z, 6.0, 8.6), 2.3, true);
-      await ctx.hopTo(BED_FOOT[0], clamp(S.z, 6.0, 8.6), 0, { h: 0.9 });
+      await ctx.walkTo(6.6, clamp(S.z, 6.7, 9.0), 2.3, true);
+      await ctx.hopTo(BED_FOOT[0], clamp(S.z, 6.7, 9.0), 0, { h: 0.9 });
       S.surface = 'floor';
       return ctx.walkTo(x, z);
     }
@@ -330,7 +330,7 @@ async function travel(ctx, x, z, y = 0, surface = 'floor') {
   }
   if (onFloor() && surface === 'bed' && Math.hypot(S.x - BED_FOOT[0], S.z - BED_FOOT[1]) < 3.2) {
     await ctx.walkTo(...BED_FOOT);
-    await ctx.hopTo(5.5, 7.25, BED_TOP, { h: 1.1, dur: 0.6 });
+    await ctx.hopTo(6.6, 7.85, BED_TOP, { h: 1.1, dur: 0.6 });
     S.surface = 'bed';
     await ctx.walkTo(x, z, 1.6, true);
     return;
@@ -392,13 +392,13 @@ function renderStats() {
 renderStats();
 
 // ── 액션들 ─────────────────────────────────────────────
-const BED_FOOT = [7.15, 7.25];
-const BED_REST = [2.95, 7.20]; // 누웠을 때 침대 이불 정중앙에 자리 잡는 위치
-const OPEN_SPOT = [8.1, 5.4];  // 방 앞쪽, 가구에 가리지 않는 빈 바닥
-const DESK_SPOT = [6.35, 1.15], // 책상 가죽 매트 중앙
+const BED_FOOT = [8.25, 7.85];
+const BED_REST = [3.65, 7.85]; // 누웠을 때 침대 이불 정중앙에 자리 잡는 위치
+const OPEN_SPOT = [5.2, 5.1];  // 방 중앙, 가구에 가리지 않는 빈 바닥
+const DESK_SPOT = [7.15, 1.15], // 책상 가죽 매트 중앙
       DESK_TOP = FURNITURE.find(f => f.id === 'desk').top;
-const DRAWER_SPOT = [1.88, 1.18], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
-const SHELF_HOVER = [7.25, 1.45]; // 선반 앞 (책상 위 공중)
+const DRAWER_SPOT = [1.45, 2.35], DRAWER_TOP = FURNITURE.find(f => f.id === 'drawer').top;
+const SHELF_HOVER = [7.6, 1.35]; // 선반 앞 (책상 위 공중)
 const LIE_HEADING = Math.PI * 0.4;
 const BED_TOP = FURNITURE.find(f => f.id === 'bed').top;
 
@@ -478,7 +478,7 @@ const actions = {
       crow.set({ wingL: 0, wingR: 0, beak: 0, squash: 1, eye: 1 });
       await ctx.wait(0.3);
       say(stats.energy > 70 ? '잘 잤다! 개운해!' : '음냐… 조금 더 잘 걸 그랬나');
-      await ctx.walkTo(5.5, 7.25, 2.3, true);
+      await ctx.walkTo(6.6, 7.85, 2.3, true);
       await ctx.hopTo(...BED_FOOT, 0, { h: 0.9, layer: 6 });
       S.surface = 'floor';
       await ctx.turnTo(FACE_CAMERA);
