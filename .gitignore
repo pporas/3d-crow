@@ -1,0 +1,10 @@
+# 로컬 원본 에셋(런타임에는 assets/의 WebP만 사용)
+image/
+
+# OS / 편집기 / Python 캐시
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.vscode/
+.idea/

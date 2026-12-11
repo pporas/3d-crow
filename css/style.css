@@ -180,7 +180,7 @@ body.lamp #lights .lamp { opacity: 1; animation: lampflicker 4s ease-in-out infi
 
 #panel > section, #panel > footer { flex: none; }
 
-/* 화이트 & 소프트 다크 고급 NPC ID 카드 (생기 있는 그라데이션 게이지 & 골드 코인) */
+/* Crow Card (화이트 & 소프트 다크) */
 .idcard {
   border-radius: var(--radius); overflow: hidden; color: var(--card-ink);
   background:
@@ -286,7 +286,6 @@ dialog#cardDialog button { border: 0; border-radius: 99px; padding: 8px 16px; ba
   .portrait { width: 70px; height: 70px; }
   .btns.two { grid-template-columns: repeat(4, 1fr); }
   .act.wide small { display: none; }
-  .stats label { display: none; }
   #hint { font-size: 11px; white-space: nowrap; max-width: 94%; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (prefers-reduced-motion: reduce) {
